@@ -1340,15 +1340,18 @@ td[contenteditable]:focus {
 </div>
 
 <!-- ===== PRE-MEETING BRIEF MODAL ===== -->
-<div class="modal" id="askModal">
-  <div class="modal-content">
-    <h3>💬 Ask your data</h3>
-    <div style="display:flex;gap:8px;margin-top:10px">
-      <input id="askInput" style="flex:1" placeholder="e.g. what's pending from Bachittar? what did we decide about X?"
-        onkeydown="if(event.key==='Enter')askData()">
-      <button onclick="askData()">Ask</button>
-    </div>
-    <div id="askOut" style="display:none;margin-top:14px;white-space:pre-wrap;font-size:13px;line-height:1.6;max-height:50vh;overflow:auto;background:var(--bg);border:1px solid var(--border);border-radius:8px;padding:12px"></div>
+<!-- Ask-your-data: side panel, not a modal — the rest of the app stays usable while chatting -->
+<div id="askModal" style="display:none;position:fixed;top:0;right:0;bottom:0;width:380px;max-width:92vw;z-index:60;background:var(--card);border-left:1px solid var(--border);box-shadow:-4px 0 14px rgba(0,0,0,.18);flex-direction:column;padding:12px">
+  <div style="display:flex;align-items:center;gap:8px">
+    <strong style="flex:1">💬 Ask your data</strong>
+    <button class="secondary" style="font-size:12px" title="Clear conversation" onclick="clearAsk()">🧹</button>
+    <button class="secondary" style="font-size:12px" onclick="document.getElementById('askModal').style.display='none'">✖</button>
+  </div>
+  <div id="askOut" style="display:none;flex:1;margin:10px 0;white-space:pre-wrap;font-size:13px;line-height:1.6;overflow:auto;background:var(--bg);border:1px solid var(--border);border-radius:8px;padding:12px"></div>
+  <div style="display:flex;gap:8px;margin-top:auto">
+    <input id="askInput" style="flex:1" placeholder="e.g. what's pending from Bachittar?"
+      onkeydown="if(event.key==='Enter')askData()">
+    <button onclick="askData()">Ask</button>
   </div>
 </div>
 
@@ -2000,9 +2003,9 @@ function renderSidebar() {
         const openCount = db.tasks.filter(t => t.origin === m.name && t.status !== "Closed").length;
         return `
         <div class="item ${view.type==="meeting" && view.value===m.name ? "active":""} ${!active ? "inactive" : ""}"
-          onclick="setView('meeting','${m.name}')" title="${m.name}">
+          onclick="setView('meeting','${escapeHtml(m.name)}')" title="${escapeHtml(m.name)}">
           <span class="health-dot ${getMeetingHealth(m.name)}"></span>
-          <span class="label" style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${m.name}</span>
+          <span class="label" style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escapeHtml(m.name)}</span>
           ${openCount > 0 ? `<span class="badge-muted">${openCount}</span>` : ""}
         </div>`;
       };
@@ -2466,7 +2469,7 @@ tMeeting.innerHTML = db.meetings.map(m => {
     (view.type === "meeting" && view.value === m.name) ||
     (lastUsedMeeting === m.name);
 
-  return `<option ${selected ? "selected" : ""}>${m.name}</option>`;
+  return `<option ${selected ? "selected" : ""}>${escapeHtml(m.name)}</option>`;
 	}).join("");
 }
 function closeTaskModal() {
@@ -5340,12 +5343,21 @@ function buildDataContext(){
   ));
   return lines.join("\n");
 }
+// chat memory persists across reloads; last 8 exchanges go into each prompt, up to 30 kept
+let askHistory = JSON.parse(localStorage.getItem("askHistory") || "[]");
+const askConvo = () => askHistory.map(h => "You: " + h.q + "\n\n" + h.a).join("\n\n———\n\n");
 function openAsk(){
   document.getElementById("askModal").style.display = "flex";
+  const out = document.getElementById("askOut");
+  if (askHistory.length) { out.style.display = "block"; out.textContent = askConvo(); out.scrollTop = out.scrollHeight; }
   document.getElementById("askInput").focus();
 }
-// shortcut: follow-up memory lives in this array for the current page session only; a reload starts fresh
-let askHistory = [];
+function clearAsk(){
+  askHistory = [];
+  localStorage.removeItem("askHistory");
+  const out = document.getElementById("askOut");
+  out.style.display = "none"; out.textContent = "";
+}
 async function askData(){
   const input = document.getElementById("askInput");
   const q = input.value.trim();
@@ -5353,21 +5365,23 @@ async function askData(){
   if (!localStorage.getItem("claudeApiKey")) { notify("Save your Claude API key in Settings first", "error", 7000); return; }
   const out = document.getElementById("askOut");
   out.style.display = "block";
-  const convo = () => askHistory.map(h => "You: " + h.q + "\n\n" + h.a).join("\n\n———\n\n");
-  out.textContent = (convo() ? convo() + "\n\n———\n\n" : "") + "You: " + q + "\n\n✨ Thinking…";
+  out.textContent = (askConvo() ? askConvo() + "\n\n———\n\n" : "") + "You: " + q + "\n\n✨ Thinking…";
+  out.scrollTop = out.scrollHeight;
   try {
-    const prior = askHistory.slice(-3).map(h => "Q: " + h.q + "\nA: " + h.a).join("\n\n");
+    const prior = askHistory.slice(-8).map(h => "Q: " + h.q + "\nA: " + h.a).join("\n\n");
     const a = await callClaude(
       "Answer the question using ONLY the meeting/task data below. Be brief and specific; cite meeting names and dates. Today is " +
       new Date().toDateString() + ". If the data doesn't contain the answer, say so plainly." +
       (prior ? "\n\nEARLIER EXCHANGES (the question may be a follow-up to these):\n" + prior : "") +
       "\n\nQUESTION: " + q + "\n\nDATA:\n" + buildDataContext());
     askHistory.push({ q, a });
+    askHistory = askHistory.slice(-30);
+    localStorage.setItem("askHistory", JSON.stringify(askHistory));
     input.value = "";
-    out.textContent = convo();
+    out.textContent = askConvo();
     out.scrollTop = out.scrollHeight;
   } catch (e) {
-    out.textContent = (convo() ? convo() + "\n\n———\n\n" : "") + "Error: " + e.message;
+    out.textContent = (askConvo() ? askConvo() + "\n\n———\n\n" : "") + "Error: " + e.message;
   }
 }
 
