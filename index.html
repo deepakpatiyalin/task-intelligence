@@ -1344,8 +1344,20 @@ td[contenteditable]:focus {
 <div id="askModal" style="display:none;position:fixed;top:0;right:0;bottom:0;width:380px;max-width:92vw;z-index:60;background:var(--card);border-left:1px solid var(--border);box-shadow:-4px 0 14px rgba(0,0,0,.18);flex-direction:column;padding:12px">
   <div style="display:flex;align-items:center;gap:8px">
     <strong style="flex:1">💬 Ask your data</strong>
+    <button class="secondary" style="font-size:12px" title="Help & commands" onclick="const h=document.getElementById('askHelp');h.style.display=h.style.display==='none'?'block':'none'">❓</button>
     <button class="secondary" style="font-size:12px" title="Clear conversation" onclick="clearAsk()">🧹</button>
     <button class="secondary" style="font-size:12px" onclick="document.getElementById('askModal').style.display='none'">✖</button>
+  </div>
+  <div id="askHelp" style="display:none;margin-top:10px;font-size:12px;line-height:1.7;background:var(--bg);border:1px solid var(--border);border-radius:8px;padding:10px 12px;color:var(--muted)">
+    <strong style="color:var(--text)">What you can do here</strong><br>
+    • Ask anything about your meetings, tasks, decisions, risks and questions — answers cite meetings and dates.<br>
+    • Follow-ups work: the last 8 exchanges are remembered (survives reloads).<br>
+    <strong style="color:var(--text)">Standing notes (no AI cost)</strong><br>
+    • <code>note:</code> or <code>remember:</code> or <code>remind me …</code> — saves a note; it pops up with 📌 whenever a related question is asked.<br>
+    &nbsp;&nbsp;e.g. <em>remind me to escalate licensing whenever I ask regarding SailPoint</em><br>
+    • <code>notes</code> — list saved notes &nbsp;·&nbsp; <code>forget N</code> — delete note N<br>
+    <strong style="color:var(--text)">Buttons</strong><br>
+    • 🧹 clears the conversation (notes are kept) &nbsp;·&nbsp; ✖ closes the panel — the app stays usable while it's open.
   </div>
   <div id="askOut" style="display:none;flex:1;margin:10px 0;white-space:pre-wrap;font-size:13px;line-height:1.6;overflow:auto;background:var(--bg);border:1px solid var(--border);border-radius:8px;padding:12px"></div>
   <div style="display:flex;gap:8px;margin-top:auto">
@@ -5363,13 +5375,17 @@ let askNotes = JSON.parse(localStorage.getItem("askNotes") || "[]");
 function saveAskNotes(){ localStorage.setItem("askNotes", JSON.stringify(askNotes)); }
 function handleNoteCommand(q){
   let m;
-  if ((m = q.match(/^(?:note|remember):\s*(.+)/i))) {
+  if ((m = q.match(/^(?:note|remember):\s*(.+)/i)) || (m = q.match(/^remind me\s+(.+)/i))) {
     askNotes.push(m[1]);
     saveAskNotes();
     return "📌 Noted (" + askNotes.length + "). I'll bring it up when you ask about something related.";
   }
   if (/^(?:notes|show notes)$/i.test(q))
     return askNotes.length ? "📌 Your notes:\n" + askNotes.map((n, i) => (i + 1) + ". " + n).join("\n") + "\n\n(“forget N” deletes one)" : "No notes yet. Save one with “note: …”";
+  if (/^(?:help|\?)$/i.test(q)) {
+    document.getElementById("askHelp").style.display = "block";
+    return "Help opened above ☝️ — commands: “note: …” / “remember: …” / “remind me …” to save a standing note, “notes” to list, “forget N” to delete.";
+  }
   if ((m = q.match(/^forget\s+(\d+)$/i))) {
     const n = askNotes.splice(m[1] - 1, 1);
     saveAskNotes();
