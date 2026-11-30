@@ -1299,6 +1299,7 @@ td[contenteditable]:focus {
   </div>
   <div style="display:flex;align-items:center;gap:6px">
     <button id="btnNewTask">➕ New Task</button>
+    <span id="lastSyncStamp" title="Last successful calendar sync" style="font-size:12px;color:var(--muted);background:var(--card);border:1px solid var(--border);border-radius:14px;padding:5px 10px"></span>
     <span id="claudeCost" title="Claude API spend so far (tracked in this browser)" style="font-size:12px;color:var(--muted);background:var(--card);border:1px solid var(--border);border-radius:14px;padding:5px 10px"></span>
     <button class="secondary" title="Ask your data" onclick="openAsk()">💬</button>
     <button class="secondary" title="Morning brief" onclick="generateMorningBrief(true)">☀️</button>
@@ -5040,6 +5041,20 @@ function busyBtn(id, label){
   }
 }
 
+function updateSyncStamp(){
+  const el = document.getElementById("lastSyncStamp");
+  if (!el) return;
+  const ts = localStorage.getItem("gcalLastSyncOk");
+  if (!ts) { el.style.display = "none"; return; }
+  const d = new Date(ts);
+  const sameDay = d.toDateString() === new Date().toDateString();
+  el.textContent = "🔄 " + (sameDay ? "today " + d.toTimeString().slice(0, 5) : d.toDateString().slice(0, 10) + " " + d.toTimeString().slice(0, 5));
+  el.style.display = "";
+  // a stamp older than today = this morning's sync hasn't succeeded yet
+  el.style.color = sameDay ? "var(--muted)" : "var(--danger)";
+}
+updateSyncStamp();
+
 async function syncGoogleCalendar(){
   if (location.protocol === "file:") { notify("Google sign-in needs http(s) — open the app via localhost or your hosted URL", "error", 9000); return; }
   if (!localStorage.getItem("googleClientId")) { notify("Save your Google OAuth Client ID first", "error", 7000); return; }
@@ -5056,9 +5071,9 @@ async function syncGoogleCalendar(){
     const events = (await r.json()).items || [];
     // remember today's meetings for the morning brief (sync window already includes today)
     const todayISO = new Date().getFullYear() + "-" + String(new Date().getMonth() + 1).padStart(2, "0") + "-" + String(new Date().getDate()).padStart(2, "0");
-    localStorage.setItem("gcalTodayEvents", JSON.stringify(events
+    localStorage.setItem("gcalTodayEvents", JSON.stringify({ d: todayISO, ev: events
       .filter(ev => ev.summary && ev.status !== "cancelled" && ((ev.start || {}).dateTime || (ev.start || {}).date || "").slice(0, 10) === todayISO)
-      .map(ev => ((ev.start.dateTime || "").slice(11, 16) || "all-day") + " " + ev.summary)));
+      .map(ev => ((ev.start.dateTime || "").slice(11, 16) || "all-day") + " " + ev.summary) }));
     let created = 0, notes = 0, skippedDocs = 0;
     const toAnalyze = [];
     for (const ev of events) {
@@ -5125,8 +5140,12 @@ async function syncGoogleCalendar(){
       }
       if (analyzed) { render(); notify("🤖 Auto-analyzed " + analyzed + " meeting(s) — outcomes saved", "success", 9000); }
     }
+    localStorage.setItem("gcalLastSyncOk", new Date().toISOString());
+    updateSyncStamp();
+    return true; // signals success to the daily auto-sync
   } catch (e) {
     notify("Google sync failed: " + e.message, "error", 9000);
+    return false;
   } finally {
     busyBtn("btnSyncCal");
   }
@@ -5184,8 +5203,10 @@ setTimeout(() => {
   const today = d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
   if (localStorage.getItem("gcalAutoSync") && localStorage.getItem("googleClientId")
       && d.getHours() >= 8 && localStorage.getItem("gcalLastAutoSync") !== today) {
-    localStorage.setItem("gcalLastAutoSync", today);
-    syncGoogleCalendar().then(() => generateMorningBrief());
+    // mark the day done only after a successful sync — a failed attempt retries on the next app open
+    syncGoogleCalendar().then(ok => {
+      if (ok) { localStorage.setItem("gcalLastAutoSync", today); generateMorningBrief(); }
+    });
   } else renderMorningBrief(); // re-show today's brief on later opens unless dismissed
 }, 2500);
 
@@ -5359,7 +5380,16 @@ async function generateMorningBrief(force){
   document.getElementById("morningBrief").style.display = "block";
   el.textContent = "✨ Preparing your day…";
   try {
-    const events = JSON.parse(localStorage.getItem("gcalTodayEvents") || "[]");
+    const todayISO = new Date().getFullYear() + "-" + String(new Date().getMonth() + 1).padStart(2, "0") + "-" + String(new Date().getDate()).padStart(2, "0");
+    let stored = JSON.parse(localStorage.getItem("gcalTodayEvents") || "{}");
+    // stale calendar (last sync was another day): refresh it first so the brief is about TODAY
+    if (stored.d !== todayISO && localStorage.getItem("googleClientId")) {
+      el.textContent = "✨ Syncing calendar first…";
+      await syncGoogleCalendar();
+      stored = JSON.parse(localStorage.getItem("gcalTodayEvents") || "{}");
+      el.textContent = "✨ Preparing your day…";
+    }
+    const events = stored.d === todayISO ? (stored.ev || []) : [];
     const text = await callClaude(
       "You are my PA. Write my morning brief from the data below. Today is " + today + ".\n" +
       "Sections (skip any that are empty, no headers for empty ones):\n" +
