@@ -953,11 +953,11 @@ tr:hover .quick-actions {
   cursor: pointer;
 }
 
-	body.locked #main,
-body.locked header,
-body.locked #rightPane {
+/* lock blurs everything except the lock screen itself — strong enough that no text is readable */
+body.locked > :not(#lockScreen) {
   pointer-events: none;
-  filter: blur(4px);
+  user-select: none;
+  filter: blur(18px);
 }
 
 #lockScreen {
