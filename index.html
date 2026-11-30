@@ -5358,12 +5358,43 @@ function clearAsk(){
   const out = document.getElementById("askOut");
   out.style.display = "none"; out.textContent = "";
 }
+// Standing notes: "note: …" saves one; chat surfaces it whenever a related question is asked
+let askNotes = JSON.parse(localStorage.getItem("askNotes") || "[]");
+function saveAskNotes(){ localStorage.setItem("askNotes", JSON.stringify(askNotes)); }
+function handleNoteCommand(q){
+  let m;
+  if ((m = q.match(/^(?:note|remember):\s*(.+)/i))) {
+    askNotes.push(m[1]);
+    saveAskNotes();
+    return "📌 Noted (" + askNotes.length + "). I'll bring it up when you ask about something related.";
+  }
+  if (/^(?:notes|show notes)$/i.test(q))
+    return askNotes.length ? "📌 Your notes:\n" + askNotes.map((n, i) => (i + 1) + ". " + n).join("\n") + "\n\n(“forget N” deletes one)" : "No notes yet. Save one with “note: …”";
+  if ((m = q.match(/^forget\s+(\d+)$/i))) {
+    const n = askNotes.splice(m[1] - 1, 1);
+    saveAskNotes();
+    return n.length ? "🗑 Forgot: " + n[0] : "No note #" + m[1];
+  }
+  return null;
+}
 async function askData(){
   const input = document.getElementById("askInput");
   const q = input.value.trim();
   if (!q) return;
-  if (!localStorage.getItem("claudeApiKey")) { notify("Save your Claude API key in Settings first", "error", 7000); return; }
   const out = document.getElementById("askOut");
+  // note commands are handled locally — no API call, no key needed
+  const local = handleNoteCommand(q);
+  if (local !== null) {
+    askHistory.push({ q, a: local });
+    askHistory = askHistory.slice(-30);
+    localStorage.setItem("askHistory", JSON.stringify(askHistory));
+    input.value = "";
+    out.style.display = "block";
+    out.textContent = askConvo();
+    out.scrollTop = out.scrollHeight;
+    return;
+  }
+  if (!localStorage.getItem("claudeApiKey")) { notify("Save your Claude API key in Settings first", "error", 7000); return; }
   out.style.display = "block";
   out.textContent = (askConvo() ? askConvo() + "\n\n———\n\n" : "") + "You: " + q + "\n\n✨ Thinking…";
   out.scrollTop = out.scrollHeight;
@@ -5373,6 +5404,7 @@ async function askData(){
       "Answer the question using ONLY the meeting/task data below. Be brief and specific; cite meeting names and dates. Today is " +
       new Date().toDateString() + ". If the data doesn't contain the answer, say so plainly." +
       (prior ? "\n\nEARLIER EXCHANGES (the question may be a follow-up to these):\n" + prior : "") +
+      (askNotes.length ? "\n\nMY STANDING NOTES — if any relate to this question, start the answer with that note prefixed 📌; ignore unrelated ones silently:\n" + askNotes.map(n => "- " + n).join("\n") : "") +
       "\n\nQUESTION: " + q + "\n\nDATA:\n" + buildDataContext());
     askHistory.push({ q, a });
     askHistory = askHistory.slice(-30);
