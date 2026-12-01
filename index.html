@@ -5900,15 +5900,25 @@ function extractAIJson(raw){
     if (!extracted) throw new Error("No JSON found. Make sure you copied the full AI response including the { } block.");
 
     // Step 3 — try standard parse, then healed parse
+    let parsed;
     try {
-      return JSON.parse(extracted);
+      parsed = JSON.parse(extracted);
     } catch (e1) {
       try {
-        return JSON.parse(healJSONQuotes(extracted));
+        parsed = JSON.parse(healJSONQuotes(extracted));
       } catch (e2) {
         throw new Error("JSON malformed: " + e2.message + "\n\nFirst 200 chars extracted:\n" + extracted.slice(0, 200));
       }
     }
+    // the model sometimes returns array items as objects ({"text": …}) instead of strings — coerce so downstream code never breaks
+    const toStr = x => typeof x === "string" ? x : (x && (x.text || x.item || x.description)) || "";
+    ["decisions", "task_candidates", "risks"].forEach(k => {
+      if (Array.isArray(parsed[k])) parsed[k] = parsed[k].map(toStr).filter(Boolean);
+    });
+    if (Array.isArray(parsed.questions)) parsed.questions = parsed.questions
+      .map(q => typeof q === "string" ? { text: q, answer: null } : q)
+      .filter(q => q && typeof (q.text || "") === "string" && q.text);
+    return parsed;
 }
 
 function parseAIReview(){
@@ -5943,7 +5953,7 @@ let _aiModalOriginalHTML = null;
 
 // Drop items already stored on the meeting; questions may be objects {text, answer} or plain strings
 function dedupNewOutcomes(data, m){
-  const normalise = str => (str || "").toLowerCase()
+  const normalise = str => String(typeof str === "string" ? str : (str && str.text) || "").toLowerCase()
     .replace(/[^a-z0-9\s]/g, "")
     .replace(/\s+/g, " ")
     .trim();
