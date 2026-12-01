@@ -5242,7 +5242,9 @@ async function addEmailContext(){
   }
   try {
     busyBtn("btnEmailCtxSave", "⏳ Analyzing…");
-    const data = await analyzeTranscript(chunk);
+    // feed what this meeting already knows, so a re-pasted thread yields only the new information
+    const known = (m.summaries || []).map(s => s.date + ": " + s.text).join("\n");
+    const data = await analyzeTranscript(chunk, known);
     normalizeMeetingOutcomes(m);
     const d = dedupNewOutcomes(data, m);
     saveSelectedOutcomes(data, m, date,
@@ -5405,16 +5407,17 @@ function updateClaudeCost(){
 }
 updateClaudeCost();
 
-async function callClaudeAPI(transcript){
+async function callClaudeAPI(transcript, known){
   const hasGeminiStructure = /\bNext steps\b/i.test(transcript) && /\bDecisions\b/i.test(transcript);
   return callClaude((hasGeminiStructure ? buildGeminiPrompt(transcript) : buildRawPrompt(transcript)) +
+    (known ? "\n\nALREADY CAPTURED EARLIER (from previous sessions/emails of this meeting) — extract outcomes and write the timeline_summary for NEW information only; do not repeat anything below:\n" + known : "") +
     "\n\nIMPORTANT: Respond with ONLY the JSON object. No preamble, no explanation, no markdown outside the JSON. If a section has no items, use an empty array.");
 }
 
 // Two-pass analysis: full extraction, then a second call whose only job is hunting missed items.
 // shortcut: no LLM gives guaranteed recall — the dedicated sweep pass catches most single-pass misses at ~2x a sub-cent cost
-async function analyzeTranscript(text){
-  const rawAI = await callClaudeAPI(text);
+async function analyzeTranscript(text, known){
+  const rawAI = await callClaudeAPI(text, known);
   let data;
   try { data = extractAIJson(rawAI); }
   catch (pe) { console.error("Analyze: unparseable Claude reply\n", rawAI); throw pe; }
