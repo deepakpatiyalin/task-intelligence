@@ -3673,6 +3673,7 @@ console.log("renderAdmin v2 (with search + archive)");
         <button id="btnSyncCal" onclick="syncGoogleCalendar()">🔄 Sync Calendar</button>
         <button id="btnAnalyzePending" class="secondary" onclick="analyzeAllTranscripts()">🤖 Analyze pending</button>
         <button class="secondary" title="Delete meetings that have no notes, no outcomes and no tasks" onclick="removeEmptyMeetings()">🧹 Remove empty meetings</button>
+        <button id="btnBackfill" class="secondary" title="Generate 80/20 summaries for the last 30 days of meeting notes that don't have one yet" onclick="backfillSummaries()">🧾 Backfill summaries</button>
       </div>
       <div style="display:flex;gap:8px;align-items:center;margin-top:10px;font-size:13px">
         <label>Sync last
@@ -5181,6 +5182,40 @@ function removeEmptyMeetings(){
   db.meetings = db.meetings.filter(m => !empty.includes(m));
   saveDB(); render();
   notify("🧹 Removed " + empty.length + " empty meeting(s)", "success", 7000);
+}
+
+// Backfill 80/20 summaries for dated transcript sessions from the last 30 days that lack one
+async function backfillSummaries(){
+  if (!localStorage.getItem("claudeApiKey")) { notify("Save your Claude API key in Settings first", "error", 7000); return; }
+  const since = Date.now() - 30 * 864e5;
+  const jobs = [];
+  db.meetings.forEach(m => {
+    // shortcut: only sessions with a dated "--- title (YYYY-MM-DD…) ---" header are found; hand-pasted undated notes are skipped
+    for (const x of (m.transcript || "").matchAll(/--- [^\n]*\((\d{4}-\d{2}-\d{2})[^)]*\) ---\n([\s\S]*?)(?=\n--- [^\n]*\(\d{4}-\d{2}-\d{2}|$)/g)) {
+      if (new Date(x[1]).getTime() < since) continue;
+      if ((m.summaries || []).some(s => s.date === x[1])) continue;
+      if (x[2].trim()) jobs.push({ m, date: x[1], text: x[2].trim() });
+    }
+  });
+  if (!jobs.length) { notify("Nothing to backfill — all dated sessions in the last 30 days already have summaries", "info", 7000); return; }
+  let ok = 0;
+  for (const j of jobs) {
+    try {
+      busyBtn("btnBackfill", "🧾 " + (ok + 1) + "/" + jobs.length + "…");
+      const text = await callClaude(
+        "Dense 80/20 summary of the meeting notes below: capture 80% of the context in as few words as possible (~100-150 words). Cover purpose, what was discussed and by whom, decisions with reasoning, state of each workstream, every number/date/deadline, and where things stand. Name every person and workstream. Plain text only, no markdown, no preamble.\n\nMeeting: " + j.m.name + " (" + j.date + ")\n\n" + j.text);
+      j.m.summaries = j.m.summaries || [];
+      j.m.summaries.push({ date: j.date, text });
+      j.m.summaries.sort((a, b) => a.date < b.date ? -1 : 1);
+      ok++;
+      saveDB(); // save as we go — a mid-run failure keeps what finished
+    } catch (e) {
+      notify("Backfill failed for " + j.m.name + " (" + j.date + "): " + e.message, "error", 8000);
+    }
+  }
+  busyBtn("btnBackfill");
+  render();
+  notify("🧾 Backfilled " + ok + "/" + jobs.length + " session summaries — Sage can now answer about them", "success", 10000);
 }
 
 // Catch-up: analyze every meeting that has a transcript but no extracted outcomes yet
