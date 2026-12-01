@@ -1383,9 +1383,9 @@ td[contenteditable]:focus {
   <div class="modal-content">
     <h3>📧 Add email context</h3>
     <p style="font-size:12px;color:var(--muted);margin:6px 0 10px">Paste the email (incl. subject). It'll be analyzed like meeting notes — outcomes, tasks and a summary dated below, searchable via Sage.</p>
-    <textarea id="emailCtxText" rows="10" style="width:100%" placeholder="Subject: …&#10;&#10;Hi Deepak, …"></textarea>
+    <textarea id="emailCtxText" rows="10" style="width:100%" placeholder="Subject: …&#10;&#10;Hi Deepak, …" oninput="detectEmailDate()"></textarea>
     <div style="display:flex;gap:8px;align-items:center;margin-top:10px">
-      <label style="font-size:12px;color:var(--muted)">Email date</label>
+      <label style="font-size:12px;color:var(--muted)">Email date <span id="emailDateHint" style="opacity:.7"></span></label>
       <input type="date" id="emailCtxDate">
       <span style="flex:1"></span>
       <button class="secondary" onclick="document.getElementById('emailCtxModal').style.display='none'">Cancel</button>
@@ -5224,6 +5224,21 @@ function openEmailCtx(){
   document.getElementById("emailCtxDate").value = new Date().toISOString().slice(0, 10);
   document.getElementById("emailCtxModal").style.display = "flex";
   document.getElementById("emailCtxText").focus();
+}
+// Pick the email's own date out of the pasted text (Sent:/On … wrote:/ISO); latest one = newest message in the thread
+function detectEmailDate(){
+  const t = document.getElementById("emailCtxText").value;
+  const MON = "(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*";
+  const cands = [
+    ...t.matchAll(new RegExp("\\b\\d{1,2}\\s+" + MON + "\\s+\\d{4}", "gi")),          // 24 Nov 2026
+    ...t.matchAll(new RegExp("\\b" + MON + "\\.?\\s+\\d{1,2},?\\s+\\d{4}", "gi")),    // November 24, 2026
+    ...t.matchAll(/\b\d{4}-\d{2}-\d{2}\b/g)                                           // 2026-11-24
+  ].map(x => new Date(x[0] + " 12:00")).filter(d => !isNaN(d) && d <= new Date());
+  if (!cands.length) { document.getElementById("emailDateHint").textContent = ""; return; }
+  const latest = new Date(Math.max(...cands));
+  document.getElementById("emailCtxDate").value =
+    latest.getFullYear() + "-" + String(latest.getMonth() + 1).padStart(2, "0") + "-" + String(latest.getDate()).padStart(2, "0");
+  document.getElementById("emailDateHint").textContent = "(detected from email)";
 }
 async function addEmailContext(){
   const m = emailCtxMeeting;
