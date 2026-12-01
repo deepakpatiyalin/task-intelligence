@@ -953,6 +953,10 @@ tr:hover .quick-actions {
   cursor: pointer;
 }
 
+/* Sage open: shrink the main layout instead of covering it */
+body.sage-open #main { margin-right: 384px; }
+body.sage-open #morningBrief { margin-right: 400px; }
+
 /* lock blurs everything except the lock screen itself — strong enough that no text is readable */
 body.locked > :not(#lockScreen) {
   pointer-events: none;
@@ -1301,7 +1305,7 @@ td[contenteditable]:focus {
     <button id="btnNewTask">➕ New Task</button>
     <span id="lastSyncStamp" title="Last successful calendar sync" style="font-size:12px;color:var(--muted);background:var(--card);border:1px solid var(--border);border-radius:14px;padding:5px 10px"></span>
     <span id="claudeCost" title="Claude API spend so far (tracked in this browser)" style="font-size:12px;color:var(--muted);background:var(--card);border:1px solid var(--border);border-radius:14px;padding:5px 10px"></span>
-    <button class="secondary" title="Ask your data" onclick="openAsk()">💬</button>
+    <button class="secondary" title="Sage — ask your meeting memory" onclick="openAsk()">💬</button>
     <button class="secondary" title="Morning brief" onclick="generateMorningBrief(true)">☀️</button>
     <button class="secondary" id="btnExport" title="Export data">⬇</button>
     <button class="secondary" id="btnImport" title="Import data">⬆</button>
@@ -1343,14 +1347,14 @@ td[contenteditable]:focus {
 <!-- Ask-your-data: side panel, not a modal — the rest of the app stays usable while chatting -->
 <div id="askModal" style="display:none;position:fixed;top:0;right:0;bottom:0;width:380px;max-width:92vw;z-index:60;background:var(--card);border-left:1px solid var(--border);box-shadow:-4px 0 14px rgba(0,0,0,.18);flex-direction:column;padding:12px">
   <div style="display:flex;align-items:center;gap:8px">
-    <strong style="flex:1">💬 Ask your data</strong>
+    <strong style="flex:1">💬 Sage <span style="font-weight:normal;font-size:12px;color:var(--muted)">— your meeting memory</span></strong>
     <button class="secondary" style="font-size:12px" title="Help & commands" onclick="const h=document.getElementById('askHelp');h.style.display=h.style.display==='none'?'block':'none'">❓</button>
     <button class="secondary" style="font-size:12px" title="Clear conversation" onclick="clearAsk()">🧹</button>
-    <button class="secondary" style="font-size:12px" onclick="document.getElementById('askModal').style.display='none'">✖</button>
+    <button class="secondary" style="font-size:12px" onclick="document.getElementById('askModal').style.display='none';document.body.classList.remove('sage-open')">✖</button>
   </div>
   <div id="askHelp" style="display:none;margin-top:10px;font-size:12px;line-height:1.7;background:var(--bg);border:1px solid var(--border);border-radius:8px;padding:10px 12px;color:var(--muted)">
-    <strong style="color:var(--text)">What you can do here</strong><br>
-    • Ask anything about your meetings, tasks, decisions, risks and questions — answers cite meetings and dates.<br>
+    <strong style="color:var(--text)">What Sage can do</strong><br>
+    • Ask anything about your meetings, tasks, decisions, risks, questions and session summaries — answers cite meetings and dates.<br>
     • Follow-ups work: the last 8 exchanges are remembered (survives reloads).<br>
     <strong style="color:var(--text)">Standing notes (no AI cost)</strong><br>
     • <code>note:</code> or <code>remember:</code> or <code>remind me …</code> — saves a note; it pops up with 📌 whenever a related question is asked.<br>
@@ -5344,6 +5348,7 @@ function buildDataContext(){
   db.meetings.forEach(m => {
     if (m.archived) return;
     lines.push("# Meeting: " + m.name);
+    (m.summaries || []).forEach(s => lines.push("Session summary (" + s.date + "): " + s.text));
     (m.decisions || []).forEach(d => lines.push("Decision (" + (d.ts || "").slice(0, 10) + "): " + d.text));
     (m.questions || []).forEach(q => lines.push("Question" + (q.resolved ? " (resolved)" : " (open)") + ": " + q.text + (q.answer ? " — Answer: " + q.answer : "")));
     (m.risks || []).forEach(r => lines.push("Risk (" + (r.ts || "").slice(0, 10) + "): " + r.text));
@@ -5360,6 +5365,7 @@ let askHistory = JSON.parse(localStorage.getItem("askHistory") || "[]");
 const askConvo = () => askHistory.map(h => "You: " + h.q + "\n\n" + h.a).join("\n\n———\n\n");
 function openAsk(){
   document.getElementById("askModal").style.display = "flex";
+  document.body.classList.add("sage-open");
   const out = document.getElementById("askOut");
   if (askHistory.length) { out.style.display = "block"; out.textContent = askConvo(); out.scrollTop = out.scrollHeight; }
   document.getElementById("askInput").focus();
@@ -5597,7 +5603,7 @@ OUTPUT FORMAT — return strict JSON only, no markdown, no explanation, no code 
   "task_candidates": ["<Verb-first action> [Owner: Name, Due: date/timeframe or 'not stated']"],
   "risks": ["<Threat or constraint statement> [Raised by: Name]"],
   "questions": [{"text": "<Open question> [Raised by: Name]", "answer": "<answer or suggestion given in meeting, or null if unanswered>"}],
-  "timeline_summary": "<2-3 sentence executive narrative: what was decided, what actions are pending, and the key risk posture. Name every person and workstream mentioned.>"
+  "timeline_summary": "<Dense 80/20 summary: capture 80% of the meeting's context in as few words as possible (~100-150 words). Cover: purpose, what was discussed and by whom, decisions with their reasoning, current state of each workstream, every number/date/deadline mentioned, and where things stand now. Name every person and workstream. Write it so someone could answer questions about this meeting from the summary alone.>"
 }
 
 QUALITY CHECKS before returning:
@@ -5660,7 +5666,7 @@ OUTPUT FORMAT — return strict JSON only, no markdown, no explanation, no code 
   "task_candidates": ["<Verb-first action> [Owner: Name, Due: date/timeframe or 'not stated']"],
   "risks": ["<Threat statement> [Raised by: Name]"],
   "questions": [{"text": "<Open question> [Raised by: Name]", "answer": "<answer or suggestion given in meeting, or null if unanswered>"}],
-  "timeline_summary": "<2-3 sentence executive narrative: what was decided, what is pending, and the key risk posture. Name every person and workstream mentioned.>"
+  "timeline_summary": "<Dense 80/20 summary: capture 80% of the meeting's context in as few words as possible (~100-150 words). Cover: purpose, what was discussed and by whom, decisions with their reasoning, current state of each workstream, every number/date/deadline mentioned, and where things stand now. Name every person and workstream. Write it so someone could answer questions about this meeting from the summary alone.>"
 }
 
 QUALITY CHECKS before returning:
@@ -5977,6 +5983,9 @@ function saveSelectedOutcomes(data, m, meetingDate, selected, decisions, task_ca
 
   if (data.timeline_summary) {
     m.aiTimelineSummary = { ts: now(), text: data.timeline_summary };
+    // keep every session's summary (dated to the meeting day) — searchable history for Sage
+    m.summaries = m.summaries || [];
+    m.summaries.push({ date: meetingDate, text: data.timeline_summary });
   }
 
   const dCount = (selected.decisions || []).filter(Boolean).length;
