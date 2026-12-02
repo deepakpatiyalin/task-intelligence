@@ -5177,7 +5177,7 @@ async function syncGoogleCalendar(){
         try {
           busyBtn("btnSyncCal", "🤖 Analyzing " + (analyzed + 1) + "/" + toAnalyze.length + "…");
           notify("🤖 Analyzing “" + job.m.name + "”…", "info", 4000);
-          const data = await analyzeTranscript(job.text);
+          const data = await analyzeTranscript(job.text, (job.m.summaries || []).map(s => s.date + ": " + s.text).join("\n"));
           normalizeMeetingOutcomes(job.m);
           const d = dedupNewOutcomes(data, job.m);
           saveSelectedOutcomes(data, job.m, job.date,
@@ -5322,7 +5322,7 @@ async function analyzeAllTranscripts(){
     try {
       busyBtn("btnAnalyzePending", "🤖 Analyzing " + (++done) + "/" + jobs.length + "…");
       notify("🤖 Analyzing “" + m.name + "” (" + done + "/" + jobs.length + ")…", "info", 4000);
-      const data = await analyzeTranscript(m.transcript);
+      const data = await analyzeTranscript(m.transcript, (m.summaries || []).map(s => s.date + ": " + s.text).join("\n"));
       normalizeMeetingOutcomes(m);
       const d = dedupNewOutcomes(data, m);
       // date outcomes to the latest session date found in the notes headers; today only if none found
@@ -5425,7 +5425,7 @@ updateClaudeCost();
 async function callClaudeAPI(transcript, known){
   const hasGeminiStructure = /\bNext steps\b/i.test(transcript) && /\bDecisions\b/i.test(transcript);
   return callClaude((hasGeminiStructure ? buildGeminiPrompt(transcript) : buildRawPrompt(transcript)) +
-    (known ? "\n\nALREADY CAPTURED EARLIER (from previous sessions/emails of this meeting) — extract outcomes and write the timeline_summary for NEW information only; do not repeat anything below:\n" + known : "") +
+    (known ? "\n\nALREADY CAPTURED EARLIER (from previous sessions/emails of this meeting) — extract outcomes and write the timeline_summary for NEW information only; do not repeat anything below. HOWEVER: if anything new links back to, progresses, changes or contradicts an earlier item, say so explicitly in timeline_summary (\"previously …, now …\"):\n" + known : "") +
     "\n\nIMPORTANT: Respond with ONLY the JSON object. No preamble, no explanation, no markdown outside the JSON. If a section has no items, use an empty array.");
 }
 
@@ -5590,15 +5590,26 @@ async function generateMorningBrief(force){
       el.textContent = "✨ Preparing your day…";
     }
     const events = stored.d === todayISO ? (stored.ev || []) : [];
+    // last working day: yesterday, or Friday when today is Sunday/Monday
+    const lw = new Date();
+    do { lw.setDate(lw.getDate() - 1); } while (lw.getDay() === 0 || lw.getDay() === 6);
+    const lwISO = lw.getFullYear() + "-" + String(lw.getMonth() + 1).padStart(2, "0") + "-" + String(lw.getDate()).padStart(2, "0");
+    const lwSummaries = db.meetings.filter(m => !m.archived)
+      .map(m => ({ name: m.name, s: (m.summaries || []).filter(x => x.date === lwISO) }))
+      .filter(x => x.s.length)
+      .map(x => "## " + x.name + "\n" + x.s.map(y => y.text).join("\n")).join("\n\n");
     const text = await callClaude(
       "You are my PA. Write my morning brief from the data below. Today is " + today + ".\n" +
       "Sections (skip any that are empty, no headers for empty ones):\n" +
       "1. Today's meetings — time + name" + (events.length ? "" : " (none on calendar)") + ", one line each with the single most important thing to raise, if the data has one.\n" +
-      "2. Overdue & due today — my open tasks, most urgent first.\n" +
-      "3. Needs an answer — open questions older than 7 days.\n" +
-      "4. Watch — risks with no movement.\n" +
-      "Plain text, tight lines, no markdown, no preamble. Max ~15 lines.\n\n" +
-      "TODAY'S CALENDAR:\n" + (events.join("\n") || "(not synced)") + "\n\nDATA:\n" + buildDataContext());
+      (lwSummaries ? "2. Last working day (" + lwISO + ") — for EACH meeting under LAST WORKING DAY'S SUMMARIES: its name as a label, then a 2-3 line digest of its summary, ending with anything that carries into today.\n" : "") +
+      "3. Overdue & due today — my open tasks, most urgent first.\n" +
+      "4. Needs an answer — open questions older than 7 days.\n" +
+      "5. Watch — risks with no movement.\n" +
+      "Plain text, tight lines, no markdown except the meeting-name labels. Keep every section tight.\n\n" +
+      "TODAY'S CALENDAR:\n" + (events.join("\n") || "(not synced)") +
+      (lwSummaries ? "\n\nLAST WORKING DAY'S SUMMARIES (" + lwISO + "):\n" + lwSummaries : "") +
+      "\n\nDATA:\n" + buildDataContext());
     localStorage.setItem("morningBriefDate", today);
     localStorage.setItem("morningBriefText", text);
     localStorage.removeItem("morningBriefDismissed");
