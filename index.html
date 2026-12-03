@@ -953,6 +953,23 @@ tr:hover .quick-actions {
   cursor: pointer;
 }
 
+/* Sticky notes */
+.sticky-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 20px; padding: 8px 2px; }
+.sticky { position: relative; min-height: 160px; border-radius: 2px; box-shadow: 0 6px 14px rgba(0,0,0,.18);
+  transform: rotate(var(--rot)); transition: transform .15s ease, box-shadow .15s ease; }
+.sticky:hover { transform: rotate(0deg) scale(1.04); box-shadow: 0 12px 26px rgba(0,0,0,.28); z-index: 2; }
+.sticky::before { content: ""; position: absolute; top: -9px; left: 50%; transform: translateX(-50%) rotate(-2deg);
+  width: 90px; height: 22px; background: rgba(255,255,255,.5); box-shadow: 0 1px 3px rgba(0,0,0,.15); backdrop-filter: blur(1px); }
+.sticky-text { min-height: 120px; padding: 26px 16px 30px; font-family: "Segoe Print", "Bradley Hand", "Comic Sans MS", cursive;
+  font-size: 14px; line-height: 1.55; color: #2d2a1f; white-space: pre-wrap; word-break: break-word; outline: none; }
+.sticky-date { position: absolute; bottom: 7px; right: 12px; font-size: 10px; color: rgba(0,0,0,.4); font-family: inherit; }
+.sticky .del { position: absolute; top: 5px; right: 7px; border: none; background: none; cursor: pointer;
+  font-size: 13px; color: rgba(0,0,0,.45); opacity: 0; transition: opacity .15s; }
+.sticky:hover .del { opacity: 1; }
+.sticky-new { display: flex; align-items: center; justify-content: center; min-height: 160px; border: 2px dashed var(--border);
+  border-radius: 10px; color: var(--muted); cursor: pointer; font-size: 38px; transition: all .15s ease; }
+.sticky-new:hover { border-color: var(--accent); color: var(--accent); transform: scale(1.03); }
+
 /* Sage chat bubbles */
 #askOut { display: flex; flex-direction: column; gap: 10px; }
 .ask-b { max-width: 88%; padding: 9px 12px; border-radius: 12px; white-space: pre-wrap; font-size: 13px; line-height: 1.55; }
@@ -1327,7 +1344,7 @@ td[contenteditable]:focus {
     <strong style="flex:1">☀️ Your day</strong>
     <button class="secondary" style="font-size:12px" onclick="dismissMorningBrief()">✖</button>
   </div>
-  <div id="morningBriefText" style="white-space:pre-wrap;font-size:13px;margin-top:6px"></div>
+  <div id="morningBriefText" style="white-space:pre-wrap;overflow-wrap:anywhere;overflow-x:auto;max-height:50vh;overflow-y:auto;font-size:13px;margin-top:6px"></div>
 </div>
 
 <!-- ================= MAIN LAYOUT ================= -->
@@ -2033,6 +2050,10 @@ function renderSidebar() {
 
     <div class="item ${view.type==="announcements"?"active":""}" onclick="setView('announcements')" title="Announcements">
       📢 <span class="label">Announcements</span>
+    </div>
+
+    <div class="item ${view.type==="stickies"?"active":""}" onclick="setView('stickies')" title="Sticky Notes">
+      📌 <span class="label">Sticky Notes</span>${(db.stickies || []).length ? `<span class="badge-muted">${db.stickies.length}</span>` : ""}
     </div>
 
     <h3 class="label">Meetings</h3>
@@ -4623,6 +4644,7 @@ else if (view.type === "reminders") renderReminders();
 else if (view.type === "timeline") renderMeetingTimeline();
 else if (view.type === "admin") renderAdmin();
 else if (view.type === "announcements") renderAnnouncements();
+else if (view.type === "stickies") renderStickies();
 
 else if (view.type === "kanban") renderKanban();
 else if (view.type === "analytics") renderAnalytics();
@@ -4632,6 +4654,45 @@ else renderTasks();
   checkDueNotifications();
 }
 
+
+/* ---------- Sticky notes ---------- */
+const STICKY_COLORS = ["#fff740", "#ff7eb9", "#7afcff", "#feff9c", "#ffb347", "#b4f8c8"];
+function renderStickies(){
+  const notes = db.stickies || (db.stickies = []);
+  document.getElementById("content").innerHTML = `
+    <h2>📌 Sticky Notes</h2>
+    <p style="font-size:12px;color:var(--muted);margin:4px 0 14px">Click a note to edit — saves when you click away. Included in exports.</p>
+    <div class="sticky-grid">
+      ${notes.map((n, i) => `
+        <div class="sticky" style="background:${n.color};--rot:${(i * 37) % 7 - 3}deg">
+          <button class="del" title="Delete" onclick="deleteSticky(${n.id})">✖</button>
+          <div class="sticky-text" contenteditable="true" onblur="updateSticky(${n.id}, this.innerText)">${escapeHtml(n.text)}</div>
+          <div class="sticky-date">${new Date(n.ts).toLocaleDateString()}</div>
+        </div>`).join("")}
+      <div class="sticky-new" title="New note" onclick="addSticky()">＋</div>
+    </div>`;
+}
+function addSticky(){
+  db.stickies = db.stickies || [];
+  db.stickies.unshift({ id: Date.now(), text: "", color: STICKY_COLORS[db.stickies.length % STICKY_COLORS.length], ts: new Date().toISOString() });
+  saveDB();
+  render();
+  const first = document.querySelector(".sticky-text");
+  if (first) first.focus();
+}
+function updateSticky(id, text){
+  const n = (db.stickies || []).find(x => x.id === id);
+  if (!n || n.text === text.trim()) return;
+  n.text = text.trim();
+  saveDB();
+}
+function deleteSticky(id){
+  const n = (db.stickies || []).find(x => x.id === id);
+  if (n && n.text && !confirm("Delete this note?\n\n" + n.text.slice(0, 120))) return;
+  db.stickies = db.stickies.filter(x => x.id !== id);
+  saveDB();
+  render();
+}
 
 function renderTasksPreserveSearch(){
   const input = document.getElementById("taskSearch");
