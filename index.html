@@ -1339,7 +1339,7 @@ td[contenteditable]:focus {
 </header>
 
 <!-- ================= MORNING BRIEF ================= -->
-<div id="morningBrief" style="display:none;margin:10px 16px 0;padding:12px 14px;background:var(--card);border:1px solid var(--border);border-left:4px solid var(--accent);border-radius:8px">
+<div id="morningBrief" style="display:none;margin:10px 16px 0;padding:14px 16px;background:linear-gradient(135deg, color-mix(in srgb, var(--accent) 14%, var(--card)), var(--card) 60%);border:1px solid color-mix(in srgb, var(--accent) 35%, var(--border));border-left:4px solid var(--accent);border-radius:12px;box-shadow:0 4px 16px rgba(0,0,0,.08)">
   <div style="display:flex;align-items:center;gap:8px">
     <strong style="flex:1">☀️ Your day</strong>
     <button class="secondary" style="font-size:12px" onclick="dismissMorningBrief()">✖</button>
@@ -2789,6 +2789,12 @@ function generatePreMeetingBrief(meetingName){
   // Skip converted ones — they already appear in the task sections above.
   const threads = (m.task_candidates || []).filter(tc => (tc.updates || []).length > 0 && !tc.converted);
 
+  // Others' commitments — never my tasks, but worth chasing in the meeting
+  const othersActions = (m.task_candidates || []).filter(tc => {
+    const o = extractOwnerTagsFromText(tc.text);
+    return o && !/deepak/i.test(o) && !tc.converted;
+  });
+
   // Specific, prioritized talking points
   const points = [];
   if (overdueTasks.length) {
@@ -2871,6 +2877,14 @@ function generatePreMeetingBrief(meetingName){
       const latest = tc.updates[tc.updates.length - 1];
       return `  • ${cleanOutcomeText(tc.text)}\n     ↳ ${latest.text} (${fmt(latest.ts)})`;
     }).join("\n"));
+  }
+
+  // 6b. Others' commitments — ask for status
+  if (othersActions.length) {
+    sections.push("👥 OTHERS' COMMITMENTS — ASK FOR STATUS");
+    sections.push(othersActions.map(tc =>
+      `  • ${cleanOutcomeText(tc.text)}  [${extractOwnerTagsFromText(tc.text)}]${age(tc.ts)}`
+    ).join("\n"));
   }
 
   // 7. Last session recap at the bottom — context, not action
@@ -2985,6 +2999,12 @@ function generatePreMeetingBrief(meetingName){
         <span class="ws-row-meta" style="white-space:normal">↳ ${esc(latest.text)} (${fmt(latest.ts)})</span>
       </div></div>`;
     }).join(""), "") : ""}
+
+    ${othersActions.length ? section("👥", "Others' commitments — ask for status", "", othersActions.map(tc => `
+      <div class="ws-row"><div class="ws-row-body">
+        <span class="ws-row-title" style="white-space:normal">${esc(cleanOutcomeText(tc.text))}</span>
+        <span class="ws-row-meta">${esc(extractOwnerTagsFromText(tc.text) || "")}${age(tc.ts)}</span>
+      </div></div>`).join(""), "") : ""}
 
     ${recapLines.length ? `
       <details style="margin-top:4px">
@@ -5667,7 +5687,7 @@ async function generateMorningBrief(force){
       "3. Overdue & due today — my open tasks, most urgent first.\n" +
       "4. Needs an answer — open questions older than 7 days.\n" +
       "5. Watch — risks with no movement.\n" +
-      "Plain text, tight lines, no markdown except the meeting-name labels. Keep every section tight.\n\n" +
+      "Plain text, tight lines, no markdown except the meeting-name labels. Each section starts with its short title on its own line ending with a colon. Keep every section tight.\n\n" +
       "TODAY'S CALENDAR:\n" + (events.join("\n") || "(not synced)") +
       (lwSummaries ? "\n\nLAST WORKING DAY'S SUMMARIES (" + lwISO + "):\n" + lwSummaries : "") +
       "\n\nDATA:\n" + buildDataContext());
@@ -5679,11 +5699,22 @@ async function generateMorningBrief(force){
     el.textContent = "Brief failed: " + e.message;
   }
 }
+// colorize the plain-text brief: section headers (short line ending ":"), ## meeting labels, times
+function mbFmt(t){
+  return escapeHtml(t).split("\n").map(line => {
+    const s = line.trim();
+    if (/^##\s*\S/.test(s))
+      return `<span style="display:inline-block;margin-top:4px;padding:1px 9px;border-radius:999px;background:color-mix(in srgb, var(--accent) 16%, transparent);color:var(--accent);font-weight:700">${s.replace(/^##\s*/, "")}</span>`;
+    if (s.length > 2 && s.length < 50 && /:$/.test(s) && !/\d{1,2}:\d{2}/.test(s))
+      return `<span style="display:inline-block;margin-top:10px;font-weight:800;letter-spacing:.03em;color:var(--accent)">${s.replace(/:$/, "")}</span>`;
+    return line.replace(/\b(\d{1,2}:\d{2})\b/g, "<b>$1</b>");
+  }).join("\n");
+}
 function renderMorningBrief(){
   const box = document.getElementById("morningBrief");
   const today = new Date().toDateString();
   if (localStorage.getItem("morningBriefDate") === today && localStorage.getItem("morningBriefDismissed") !== today) {
-    document.getElementById("morningBriefText").textContent = localStorage.getItem("morningBriefText") || "";
+    document.getElementById("morningBriefText").innerHTML = mbFmt(localStorage.getItem("morningBriefText") || "");
     box.style.display = "block";
   } else box.style.display = "none";
 }
@@ -6179,9 +6210,9 @@ function saveSelectedOutcomes(data, m, meetingDate, selected, decisions, task_ca
     const text = task_candidates[i];
     m.task_candidates.push({ id: crypto.randomUUID(), text, ts: now(), read: false, converted: false, updates: [] });
     const owner = extractOwnerTagsFromText(text);
-    // auto path: only create tasks owned by me or unowned; others' actions stay as meeting outcomes
+    // tasks only for me or unowned; others' actions stay on the meeting and surface in pre-meeting briefs
     // shortcut: "me" detected by first name match; update if another Deepak joins your meetings
-    if (silent && owner && !/deepak/i.test(owner)) return;
+    if (owner && !/deepak/i.test(owner)) return;
     db.tasks.push({
       id: crypto.randomUUID(),
       title: cleanTaskText(text),
