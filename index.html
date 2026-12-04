@@ -5523,7 +5523,7 @@ async function analyzeTranscript(text, known){
     const extra = extractAIJson(await callClaude(
       "A first pass extracted the items below from a meeting transcript. Re-read the transcript and return ONLY genuinely MISSED items — decisions, concrete action items (informal commitments like \"I'll check with X\" count, owner = speaker), unresolved risks/blockers (even ones stated as plain facts), and open questions.\n" +
       "NOT a miss: different wording of a captured item, meeting logistics, greetings, status recaps with nothing new, vague intentions.\n" +
-      "Format items like the captured ones ([Owner:/Confirmed by:/Raised by: Name], tasks verb-first, Due: if a date was mentioned).\n" +
+      "Format items like the captured ones ([Owner:/Confirmed by:/Raised by: Name], tasks verb-first, Due: if a date was mentioned). If an owner is plausibly Deepak (nickname, misspelling, transcription garble), write the owner as \"Deepak\".\n" +
       "Respond with ONLY this JSON, empty arrays if nothing was missed:\n" +
       '{"decisions":[],"task_candidates":[],"risks":[],"questions":[{"text":"","answer":null}]}\n\n' +
       "ALREADY CAPTURED:\n" + (captured.map(c => "- " + c).join("\n") || "(nothing)") +
@@ -5831,6 +5831,7 @@ DON'T MISS — after classifying, re-scan the whole transcript for:
 - Blockers stated as plain facts ("we're still waiting on access") — these are RISKS even if nobody flagged them.
 - Compound bullets: one item containing two distinct actions becomes two tasks.
 - When unsure whether an item matters, INCLUDE it (lowest fitting category); only drop what the noise filter names.
+- OWNER NORMALIZATION: these notes are from auto-transcription. If a task owner is plausibly me (Deepak) — a nickname, initials, misspelling or transcription garble (e.g. "Deepk", "Dpak", "Deep", "DP") or at least 50% likely to be me — write the owner exactly as "Deepak". Only use another name when it is clearly a different person.
 
 OUTPUT FORMAT — return strict JSON only, no markdown, no explanation, no code fences:
 {
@@ -5894,6 +5895,7 @@ DON'T MISS — after classifying, re-scan the whole transcript for:
 - Blockers stated as plain facts ("we're still waiting on access") — these are RISKS even if nobody flagged them.
 - Compound bullets: one item containing two distinct actions becomes two tasks.
 - When unsure whether an item matters, INCLUDE it (lowest fitting category); only drop what the noise filter names.
+- OWNER NORMALIZATION: these notes are from auto-transcription. If a task owner is plausibly me (Deepak) — a nickname, initials, misspelling or transcription garble (e.g. "Deepk", "Dpak", "Deep", "DP") or at least 50% likely to be me — write the owner exactly as "Deepak". Only use another name when it is clearly a different person.
 
 OUTPUT FORMAT — return strict JSON only, no markdown, no explanation, no code fences:
 {
