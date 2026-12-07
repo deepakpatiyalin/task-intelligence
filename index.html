@@ -1382,6 +1382,7 @@ td[contenteditable]:focus {
     <strong style="color:var(--text)">What Sage can do</strong><br>
     • Ask anything about your meetings, tasks, decisions, risks, questions and session summaries — answers cite meetings and dates.<br>
     • Follow-ups work: the last 8 exchanges are remembered (survives reloads).<br>
+    • <strong style="color:var(--text)">Tell Sage news and it updates your records</strong> — e.g. <em>"the order was signed, and Tram confirmed admin access"</em> answers the matching open questions, resolves risks, logs decisions, and shows ✏️ what it changed.<br>
     <strong style="color:var(--text)">Standing notes (no AI cost)</strong><br>
     • <code>note:</code> or <code>remember:</code> or <code>remind me …</code> — saves a note; it pops up with 📌 whenever a related question is asked.<br>
     &nbsp;&nbsp;e.g. <em>remind me to escalate licensing whenever I ask regarding SailPoint</em><br>
@@ -1419,6 +1420,8 @@ td[contenteditable]:focus {
     <input type="text" id="slackCtxLink" style="width:100%;margin-bottom:8px" placeholder="Slack link (optional) — https://yourteam.slack.com/archives/…">
     <textarea id="slackCtxText" rows="10" style="width:100%" placeholder="Everette Covington&#10;  10:32 AM&#10;EKS access is sorted, you can start the build&#10;&#10;Deepak Patiyal&#10;  10:40 AM&#10;kicking off the base build today"></textarea>
     <div style="display:flex;gap:8px;align-items:center;margin-top:10px">
+      <label style="font-size:12px;color:var(--muted)" title="Used for messages whose paste shows only a time — Slack often copies times without the day">Conversation date</label>
+      <input type="date" id="slackCtxDate">
       <span id="slackCtxHint" style="font-size:12px;color:var(--muted)"></span>
       <span style="flex:1"></span>
       <button class="secondary" onclick="document.getElementById('slackCtxModal').style.display='none'">Cancel</button>
@@ -5380,6 +5383,7 @@ function openSlackCtx(){
   slackCtxMeeting = activeOutcomeMeeting;
   document.getElementById("slackCtxLink").value = "";
   document.getElementById("slackCtxText").value = "";
+  document.getElementById("slackCtxDate").value = new Date().toISOString().slice(0, 10);
   document.getElementById("slackCtxHint").textContent = "";
   document.getElementById("slackCtxModal").style.display = "flex";
   document.getElementById("slackCtxText").focus();
@@ -5388,7 +5392,7 @@ function openSlackCtx(){
 // Parse Slack's copied text into [{author, date, text}]. Handles "Name\n  10:32 AM\ntext",
 // "Name  10:32 AM" on one line, day separators ("Today", "Yesterday", "Monday, November 24th"),
 // and "Yesterday at 4:15 PM" style timestamps.
-function parseSlackPaste(raw){
+function parseSlackPaste(raw, baseDate){
   const iso = d => d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
   const today = new Date();
   const MON = "(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*";
@@ -5411,7 +5415,7 @@ function parseSlackPaste(raw){
   const nameLike = s => s.length >= 2 && s.length <= 50 && !/[.!?:;]$/.test(s) && /^[^\s]/.test(s) && (s.match(/\s/g) || []).length <= 4;
 
   const msgs = [];
-  let curDate = iso(today), cur = null;
+  let curDate = baseDate || iso(today), cur = null;  // Slack copies often carry only times — baseDate fills in the day
   const lines = raw.split("\n");
   for (let i = 0; i < lines.length; i++) {
     const s = lines[i].trim();
@@ -5448,9 +5452,10 @@ async function addSlackContext(){
   const m = slackCtxMeeting;
   const link = document.getElementById("slackCtxLink").value.trim();
   const text = document.getElementById("slackCtxText").value.trim();
+  const baseDate = document.getElementById("slackCtxDate").value || new Date().toISOString().slice(0, 10);
   if (!m || !text) { notify("Paste the Slack messages first", "warn", 4000); return; }
-  let msgs = parseSlackPaste(text);
-  if (!msgs.length) msgs = [{ author: "Slack", date: new Date().toISOString().slice(0, 10), text }]; // unparseable: one dated block
+  let msgs = parseSlackPaste(text, baseDate);
+  if (!msgs.length) msgs = [{ author: "Slack", date: baseDate, text }]; // unparseable: one dated block
   m.slackSeen = m.slackSeen || [];
   const newMsgs = msgs.filter(x => !m.slackSeen.includes(slackMsgKey(x)));
   if (!newMsgs.length) {
@@ -5748,6 +5753,34 @@ function handleNoteCommand(q){
   }
   return null;
 }
+// Apply Sage-proposed record updates (answers to open questions, resolved risks, new decisions)
+function applySageUpdates(parsed){
+  const norm = s => String(s || "").toLowerCase().replace(/\s+/g, " ").trim();
+  const findMeeting = name => db.meetings.find(m => !m.archived && norm(m.name) === norm(name)) ||
+                              db.meetings.find(m => !m.archived && name && norm(m.name).includes(norm(name)));
+  const done = [];
+  (parsed.updates || []).forEach(u => {
+    const m = findMeeting(u.meeting); if (!m || !u.match) return;
+    const list = u.type === "risk" ? (m.risks || []) : (m.questions || []);
+    const item = list.find(x => !x.resolved &&
+      (norm(x.text).includes(norm(u.match).slice(0, 80)) || norm(u.match).includes(norm(x.text).slice(0, 80))));
+    if (!item) return;
+    item.resolved = true;
+    if (u.type !== "risk" && u.answer) item.answer = u.answer;
+    done.push((u.type === "risk" ? "risk resolved" : "question answered") + ": " +
+      cleanOutcomeText(item.text).slice(0, 70) + " (" + m.name + ")");
+  });
+  (parsed.new_decisions || []).forEach(d => {
+    const m = findMeeting(d.meeting); if (!m || !d.text) return;
+    m.decisions = m.decisions || [];
+    if (m.decisions.some(x => norm(x.text) === norm(d.text))) return;
+    m.decisions.push({ id: crypto.randomUUID(), text: d.text, ts: new Date().toISOString(), read: false, linkedTasks: [] });
+    done.push("decision logged: " + d.text.slice(0, 70) + " (" + m.name + ")");
+  });
+  if (done.length) { saveDB(); render(); }
+  return done;
+}
+
 async function askData(){
   const input = document.getElementById("askInput");
   const q = input.value.trim();
@@ -5767,14 +5800,27 @@ async function askData(){
   renderAskOut(`<div class="ask-b ask-you">${askFmt(q)}</div><div class="ask-b ask-sage">✨ Thinking…</div>`);
   try {
     const prior = askHistory.slice(-8).map(h => "Q: " + h.q + "\nA: " + h.a).join("\n\n");
-    const a = await callClaude(
+    const raw = await callClaude(
       "Answer the question using ONLY the meeting/task data below. Be brief and specific; cite meeting names and dates. Today is " +
       new Date().toDateString() + ". If the data doesn't contain the answer, say so plainly." +
       "\nThe topic may span SEVERAL meetings — check all of them, connect related threads (same workstream, person, system or deadline), and note contradictions or timeline shifts between meetings when you see them." +
-      "\nFormat for quick scanning: short lines, \"- \" bullets for lists, **bold** for key names, dates and verdicts. No headers, no other markdown." +
+      "\nFormat the reply for quick scanning: short lines, \"- \" bullets for lists, **bold** for key names, dates and verdicts. No headers, no other markdown." +
+      "\n\nRECORD UPDATES — if MY MESSAGE itself states new information (an answer to an open question, a risk that is now resolved, a decision that was made), capture it in \"updates\"/\"new_decisions\". Match \"match\" to the EXACT text of the open item in the data. If my message is only a question, leave both arrays EMPTY. Never invent updates from the data alone." +
+      "\n\nReturn strict JSON only, no markdown fences:\n" +
+      '{"reply":"<your answer>","updates":[{"meeting":"<exact meeting name>","type":"question|risk","match":"<exact text of the open item>","answer":"<the answer I gave>"}],"new_decisions":[{"meeting":"<exact meeting name>","text":"<decision statement>"}]}' +
       (prior ? "\n\nEARLIER EXCHANGES (the question may be a follow-up to these):\n" + prior : "") +
-      (askNotes.length ? "\n\nMY STANDING NOTES — if any relate to this question, start the answer with that note prefixed 📌; ignore unrelated ones silently:\n" + askNotes.map(n => "- " + n).join("\n") : "") +
-      "\n\nQUESTION: " + q + "\n\nDATA:\n" + buildDataContext());
+      (askNotes.length ? "\n\nMY STANDING NOTES — if any relate to this question, start the reply with that note prefixed 📌; ignore unrelated ones silently:\n" + askNotes.map(n => "- " + n).join("\n") : "") +
+      "\n\nMY MESSAGE: " + q + "\n\nDATA:\n" + buildDataContext());
+    let a = raw, parsed = null;
+    try {
+      const j = raw.slice(raw.indexOf("{"), raw.lastIndexOf("}") + 1);
+      parsed = JSON.parse(j);
+      if (typeof parsed.reply === "string") a = parsed.reply; else parsed = null;
+    } catch (_) { /* model answered in plain text — keep raw */ }
+    if (parsed) {
+      const done = applySageUpdates(parsed);
+      if (done.length) a += "\n\n✏️ **Records updated:**\n" + done.map(x => "- " + x).join("\n");
+    }
     askHistory.push({ q, a });
     askHistory = askHistory.slice(-30);
     localStorage.setItem("askHistory", JSON.stringify(askHistory));
