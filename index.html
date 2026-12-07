@@ -1363,6 +1363,7 @@ td[contenteditable]:focus {
     <button class="secondary" onclick="generatePreMeetingBrief()" title="What was discussed, what's pending, blockers and key questions for next meeting">📋 Pre-Meeting Brief</button>
     <button class="secondary" onclick="openRetroSummary()" title="AI summary of all sessions for this meeting — shareable with stakeholders">🧠 Retro Summary</button>
     <button class="secondary" onclick="openEmailCtx()" title="Paste a related email — it's analyzed like meeting notes and folded into this meeting's history">📧 Email context</button>
+    <button class="secondary" onclick="openSlackCtx()" title="Paste a Slack thread or channel — only messages not seen before are analyzed and folded into this meeting's history">💬 Slack context</button>
   </div>
   <hr>
   <div id="paneBody"></div>
@@ -1407,6 +1408,21 @@ td[contenteditable]:focus {
       <span style="flex:1"></span>
       <button class="secondary" onclick="document.getElementById('emailCtxModal').style.display='none'">Cancel</button>
       <button id="btnEmailCtxSave" onclick="addEmailContext()">Analyze & Save</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal" id="slackCtxModal">
+  <div class="modal-content">
+    <h3>💬 Add Slack context</h3>
+    <p style="font-size:12px;color:var(--muted);margin:6px 0 10px">Paste the copied thread or channel messages. Re-pasting the same conversation later is safe — only messages not seen before are analyzed. The link identifies the conversation for reference.</p>
+    <input type="text" id="slackCtxLink" style="width:100%;margin-bottom:8px" placeholder="Slack link (optional) — https://yourteam.slack.com/archives/…">
+    <textarea id="slackCtxText" rows="10" style="width:100%" placeholder="Everette Covington&#10;  10:32 AM&#10;EKS access is sorted, you can start the build&#10;&#10;Deepak Patiyal&#10;  10:40 AM&#10;kicking off the base build today"></textarea>
+    <div style="display:flex;gap:8px;align-items:center;margin-top:10px">
+      <span id="slackCtxHint" style="font-size:12px;color:var(--muted)"></span>
+      <span style="flex:1"></span>
+      <button class="secondary" onclick="document.getElementById('slackCtxModal').style.display='none'">Cancel</button>
+      <button id="btnSlackCtxSave" onclick="addSlackContext()">Analyze & Save</button>
     </div>
   </div>
 </div>
@@ -5357,6 +5373,123 @@ async function addEmailContext(){
   }
 }
 
+/* ---------- Slack context ---------- */
+let slackCtxMeeting = null;
+function openSlackCtx(){
+  if (!activeOutcomeMeeting) { notify("No meeting selected", "warn", 4000); return; }
+  slackCtxMeeting = activeOutcomeMeeting;
+  document.getElementById("slackCtxLink").value = "";
+  document.getElementById("slackCtxText").value = "";
+  document.getElementById("slackCtxHint").textContent = "";
+  document.getElementById("slackCtxModal").style.display = "flex";
+  document.getElementById("slackCtxText").focus();
+}
+
+// Parse Slack's copied text into [{author, date, text}]. Handles "Name\n  10:32 AM\ntext",
+// "Name  10:32 AM" on one line, day separators ("Today", "Yesterday", "Monday, November 24th"),
+// and "Yesterday at 4:15 PM" style timestamps.
+function parseSlackPaste(raw){
+  const iso = d => d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+  const today = new Date();
+  const MON = "(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*";
+  const DAYS = ["sunday","monday","tuesday","wednesday","thursday","friday","saturday"];
+  const parseDay = s => {
+    s = s.trim().replace(/(\d+)(st|nd|rd|th)/gi, "$1");
+    if (/^today$/i.test(s)) return iso(today);
+    if (/^yesterday$/i.test(s)) { const d = new Date(today); d.setDate(d.getDate() - 1); return iso(d); }
+    const wd = DAYS.indexOf(s.toLowerCase().split(",")[0].trim());
+    const m1 = s.match(new RegExp("(" + MON + ")\\.?\\s+(\\d{1,2})(?:,?\\s+(\\d{4}))?", "i"));
+    if (m1) {
+      const d = new Date(m1[1] + " " + m1[2] + ", " + (m1[3] || today.getFullYear()) + " 12:00");
+      if (!isNaN(d)) { if (!m1[3] && d > today) d.setFullYear(d.getFullYear() - 1); return iso(d); }
+    }
+    if (wd >= 0) { const d = new Date(today); do { d.setDate(d.getDate() - 1); } while (d.getDay() !== wd); return iso(d); }
+    return null;
+  };
+  const TIME = "\\d{1,2}:\\d{2}(?:\\s*[AP]M)?";
+  const timeOnly = new RegExp("^(?:(Today|Yesterday|[A-Za-z]+day|" + MON + "\\.?\\s+\\d{1,2}[a-z]*(?:,?\\s+\\d{4})?)\\s+at\\s+)?" + TIME + "$", "i");
+  const nameLike = s => s.length >= 2 && s.length <= 50 && !/[.!?:;]$/.test(s) && /^[^\s]/.test(s) && (s.match(/\s/g) || []).length <= 4;
+
+  const msgs = [];
+  let curDate = iso(today), cur = null;
+  const lines = raw.split("\n");
+  for (let i = 0; i < lines.length; i++) {
+    const s = lines[i].trim();
+    if (!s) continue;
+    const dayHdr = parseDay(s);
+    if (dayHdr && !/\d{1,2}:\d{2}/.test(s)) { curDate = dayHdr; continue; }   // day separator line
+    const tm = s.match(timeOnly);
+    if (tm) {                                                                  // bare timestamp: belongs to pending author line
+      if (tm[1]) { const d = parseDay(tm[1]); if (d) curDate = d; }
+      if (cur && cur._awaitTime) { cur.date = curDate; cur._awaitTime = false; }
+      continue;
+    }
+    const inline = s.match(new RegExp("^(.{2,50}?)\\s{2,}(" + TIME + ")$"));
+    if (inline && nameLike(inline[1].trim())) {                                // "Name  10:32 AM"
+      if (cur && cur.text) msgs.push(cur);
+      cur = { author: inline[1].trim(), date: curDate, text: "" };
+      continue;
+    }
+    const next = (lines[i + 1] || "").trim();
+    if (nameLike(s) && timeOnly.test(next)) {                                  // "Name" + timestamp on next line
+      if (cur && cur.text) msgs.push(cur);
+      cur = { author: s, date: curDate, text: "", _awaitTime: true };
+      continue;
+    }
+    if (cur) cur.text += (cur.text ? "\n" : "") + s;                           // message body
+  }
+  if (cur && cur.text) msgs.push(cur);
+  return msgs.map(x => ({ author: x.author, date: x.date, text: x.text.trim() })).filter(x => x.text);
+}
+
+const slackMsgKey = x => (x.author + "|" + x.date + "|" + x.text.toLowerCase().replace(/\s+/g, " ").slice(0, 120));
+
+async function addSlackContext(){
+  const m = slackCtxMeeting;
+  const link = document.getElementById("slackCtxLink").value.trim();
+  const text = document.getElementById("slackCtxText").value.trim();
+  if (!m || !text) { notify("Paste the Slack messages first", "warn", 4000); return; }
+  let msgs = parseSlackPaste(text);
+  if (!msgs.length) msgs = [{ author: "Slack", date: new Date().toISOString().slice(0, 10), text }]; // unparseable: one dated block
+  m.slackSeen = m.slackSeen || [];
+  const newMsgs = msgs.filter(x => !m.slackSeen.includes(slackMsgKey(x)));
+  if (!newMsgs.length) {
+    document.getElementById("slackCtxModal").style.display = "none";
+    notify("Nothing new — all " + msgs.length + " messages were already folded into this meeting", "info", 7000);
+    return;
+  }
+  const latest = newMsgs.map(x => x.date).sort().pop();
+  const chunk = "--- Slack: " + (link || "pasted conversation") + " (" + latest + ") ---\n" +
+    newMsgs.map(x => "[" + x.date + "] " + x.author + ": " + x.text).join("\n");
+  m.transcript = (m.transcript ? m.transcript + "\n\n" : "") + chunk;
+  newMsgs.forEach(x => m.slackSeen.push(slackMsgKey(x)));
+  if (link) { m.slackLinks = m.slackLinks || []; if (!m.slackLinks.includes(link)) m.slackLinks.push(link); }
+  saveDB();
+  if (!localStorage.getItem("claudeApiKey")) {
+    document.getElementById("slackCtxModal").style.display = "none";
+    notify("Slack messages saved to meeting history (no API key — not analyzed)", "info", 7000);
+    return;
+  }
+  try {
+    busyBtn("btnSlackCtxSave", "⏳ Analyzing " + newMsgs.length + " new…");
+    const known = (m.summaries || []).map(s => s.date + ": " + s.text).join("\n");
+    const data = await analyzeTranscript(chunk, known);
+    normalizeMeetingOutcomes(m);
+    const d = dedupNewOutcomes(data, m);
+    saveSelectedOutcomes(data, m, latest,
+      { decisions: d.decisions.map(() => true), tasks: d.task_candidates.map(() => true),
+        risks: d.risks.map(() => true), questions: d.questions.map(() => true) },
+      d.decisions, d.task_candidates, d.risks, d.questions, true);
+    render();
+    notify("💬 " + newMsgs.length + " new Slack message" + (newMsgs.length > 1 ? "s" : "") + " folded into “" + m.name + "” — outcomes & summary saved for " + latest, "success", 9000);
+  } catch (e) {
+    notify("Slack messages saved to history, but analysis failed: " + e.message, "error", 9000);
+  } finally {
+    busyBtn("btnSlackCtxSave");
+    document.getElementById("slackCtxModal").style.display = "none";
+  }
+}
+
 // Backfill 80/20 summaries for dated transcript sessions from the last 30 days that lack one
 async function backfillSummaries(){
   if (!localStorage.getItem("claudeApiKey")) { notify("Save your Claude API key in Settings first", "error", 7000); return; }
@@ -5832,6 +5965,7 @@ DON'T MISS — after classifying, re-scan the whole transcript for:
 - Compound bullets: one item containing two distinct actions becomes two tasks.
 - When unsure whether an item matters, INCLUDE it (lowest fitting category); only drop what the noise filter names.
 - OWNER NORMALIZATION: these notes are from auto-transcription. If a task owner is plausibly me (Deepak) — a nickname, initials, misspelling or transcription garble (e.g. "Deepk", "Dpak", "Deep", "DP") or at least 50% likely to be me — write the owner exactly as "Deepak". Only use another name when it is clearly a different person.
+- EVERY task gets an owner — never "not stated". If the action is mine (Deepak) explicitly or implied (asked of me, I volunteered, directed at me), write Owner: Deepak. If it is team-level or unassigned, write Owner: Team. Otherwise name the person.
 
 OUTPUT FORMAT — return strict JSON only, no markdown, no explanation, no code fences:
 {
@@ -5896,6 +6030,7 @@ DON'T MISS — after classifying, re-scan the whole transcript for:
 - Compound bullets: one item containing two distinct actions becomes two tasks.
 - When unsure whether an item matters, INCLUDE it (lowest fitting category); only drop what the noise filter names.
 - OWNER NORMALIZATION: these notes are from auto-transcription. If a task owner is plausibly me (Deepak) — a nickname, initials, misspelling or transcription garble (e.g. "Deepk", "Dpak", "Deep", "DP") or at least 50% likely to be me — write the owner exactly as "Deepak". Only use another name when it is clearly a different person.
+- EVERY task gets an owner — never "not stated". If the action is mine (Deepak) explicitly or implied (asked of me, I volunteered, directed at me), write Owner: Deepak. If it is team-level or unassigned, write Owner: Team. Otherwise name the person.
 
 OUTPUT FORMAT — return strict JSON only, no markdown, no explanation, no code fences:
 {
@@ -6212,9 +6347,9 @@ function saveSelectedOutcomes(data, m, meetingDate, selected, decisions, task_ca
     const text = task_candidates[i];
     m.task_candidates.push({ id: crypto.randomUUID(), text, ts: now(), read: false, converted: false, updates: [] });
     const owner = extractOwnerTagsFromText(text);
-    // tasks only for me or unowned; others' actions stay on the meeting and surface in pre-meeting briefs
+    // tasks only when the AI says the owner is me; team/others/unowned stay on the meeting and surface in pre-meeting briefs
     // shortcut: "me" detected by first name match; update if another Deepak joins your meetings
-    if (owner && !/deepak/i.test(owner)) return;
+    if (!owner || !/deepak/i.test(owner)) return;
     db.tasks.push({
       id: crypto.randomUUID(),
       title: cleanTaskText(text),
