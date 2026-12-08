@@ -1391,9 +1391,10 @@ td[contenteditable]:focus {
     • 🧹 clears the conversation (notes are kept) &nbsp;·&nbsp; ✖ closes the panel — the app stays usable while it's open.
   </div>
   <div id="askOut" style="display:none;flex:1;margin:10px 0;white-space:pre-wrap;font-size:13px;line-height:1.6;overflow:auto;background:var(--bg);border:1px solid var(--border);border-radius:8px;padding:12px"></div>
-  <div style="display:flex;gap:8px;margin-top:auto">
-    <input id="askInput" style="flex:1" placeholder="e.g. what's pending from Bachittar?"
-      onkeydown="if(event.key==='Enter')askData()">
+  <div style="display:flex;gap:8px;margin-top:auto;align-items:flex-end">
+    <textarea id="askInput" rows="1" style="flex:1;resize:none;max-height:140px;line-height:1.5;overflow-y:auto" placeholder="e.g. what's pending from Bachittar?  (Shift+Enter = new line)"
+      oninput="this.style.height='auto';this.style.height=Math.min(this.scrollHeight,140)+'px'"
+      onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();askData();}"></textarea>
     <button onclick="askData()">Ask</button>
   </div>
 </div>
@@ -5785,6 +5786,8 @@ async function askData(){
   const input = document.getElementById("askInput");
   const q = input.value.trim();
   if (!q) return;
+  input.value = "";               // blank immediately for the next message
+  input.style.height = "auto";    // collapse back to one line
   const out = document.getElementById("askOut");
   // note commands are handled locally — no API call, no key needed
   const local = handleNoteCommand(q);
@@ -5792,7 +5795,6 @@ async function askData(){
     askHistory.push({ q, a: local });
     askHistory = askHistory.slice(-30);
     localStorage.setItem("askHistory", JSON.stringify(askHistory));
-    input.value = "";
     renderAskOut();
     return;
   }
@@ -5824,7 +5826,6 @@ async function askData(){
     askHistory.push({ q, a });
     askHistory = askHistory.slice(-30);
     localStorage.setItem("askHistory", JSON.stringify(askHistory));
-    input.value = "";
     renderAskOut();
   } catch (e) {
     renderAskOut(`<div class="ask-b ask-you">${askFmt(q)}</div><div class="ask-b ask-sage">⚠️ ${askFmt(e.message)}</div>`);
