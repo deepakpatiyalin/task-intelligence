@@ -10,6 +10,7 @@
 </svg>">
 <link rel="manifest" href="manifest.json">
 <meta name="theme-color" content="#3b82f6">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://accounts.google.com https://apis.google.com; connect-src 'self' https://api.anthropic.com https://www.googleapis.com https://accounts.google.com https://oauth2.googleapis.com; frame-src https://accounts.google.com; img-src 'self' data: https:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com data:; base-uri 'none'; form-action 'none'; object-src 'none'">
 <!-- Google Product Sans -->
 <link href="https://fonts.googleapis.com/css2?family=Product+Sans:wght@400;600;700&display=swap" rel="stylesheet">
 
@@ -2209,7 +2210,7 @@ function renderSidebar() {
         const openCount = db.tasks.filter(t => t.origin === m.name && t.status !== "Closed").length;
         return `
         <div class="item ${view.type==="meeting" && view.value===m.name ? "active":""} ${!active ? "inactive" : ""}"
-          onclick="setView('meeting','${escapeHtml(m.name)}')" title="${escapeHtml(m.name)}">
+          onclick="setView('meeting','${jsArg(m.name)}')" title="${escapeHtml(m.name)}">
           <span class="health-dot ${getMeetingHealth(m.name)}"></span>
           <span class="label" style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escapeHtml(m.name)}</span>
           ${openCount > 0 ? `<span class="badge-muted">${openCount}</span>` : ""}
@@ -3061,6 +3062,7 @@ function generatePreMeetingBrief(meetingName){
   // ---------- Styled, actionable view ----------
   const esc = escapeHtml;
   const mName = esc(m.name);
+  const mArg = jsArg(m.name);
 
   const statPill = (val, label, color) => `
     <div class="ws-stat" style="padding:8px 6px">
@@ -3075,8 +3077,8 @@ function generatePreMeetingBrief(meetingName){
         <span class="ws-row-meta">${t.due ? `Due ${fmt(t.due)}` : "No due date"}${t.due && new Date(t.due) < today ? ` — <b style="color:#dc2626">${daysSince(t.due)}d overdue</b>` : ""} · ${esc(t.status)}</span>
       </div>
       <div class="ws-row-actions">
-        <button class="icon" title="Close" onclick="briefTaskAction('${t.id}','close','${mName}')">✔</button>
-        <button class="icon" title="Postpone +3d" onclick="briefTaskAction('${t.id}','postpone','${mName}')">🕒</button>
+        <button class="icon" title="Close" onclick="briefTaskAction('${t.id}','close','${mArg}')">✔</button>
+        <button class="icon" title="Postpone +3d" onclick="briefTaskAction('${t.id}','postpone','${mArg}')">🕒</button>
       </div>
     </div>`;
 
@@ -3087,7 +3089,7 @@ function generatePreMeetingBrief(meetingName){
         ${q.answer ? `<span class="ws-row-meta" style="white-space:normal">💡 ${esc(q.answer)}</span>` : ""}
       </div>
       <div class="ws-row-actions">
-        <button class="icon" title="Mark answered" onclick="markResolved('${mName}','question','${q.id}');generatePreMeetingBrief('${mName}')">✔</button>
+        <button class="icon" title="Mark answered" onclick="markResolved('${mArg}','question','${q.id}');generatePreMeetingBrief('${mArg}')">✔</button>
       </div>
     </div>`;
 
@@ -3097,7 +3099,7 @@ function generatePreMeetingBrief(meetingName){
         <span class="ws-row-title" style="white-space:normal">${esc(cleanOutcomeText(r.text))}${age(r.ts) ? `<span style="color:#d97706;font-weight:400">${age(r.ts)}</span>` : ""}</span>
       </div>
       <div class="ws-row-actions">
-        <button class="icon" title="Mark mitigated" onclick="markResolved('${mName}','risk','${r.id}');generatePreMeetingBrief('${mName}')">✔</button>
+        <button class="icon" title="Mark mitigated" onclick="markResolved('${mArg}','risk','${r.id}');generatePreMeetingBrief('${mArg}')">✔</button>
       </div>
     </div>`;
 
@@ -3477,7 +3479,7 @@ function renderTaskUpdates() {
   const originMeeting = db.meetings.find(m => m.name === t.origin);
   const backBtn = originMeeting
     ? `<button class="secondary" style="margin-bottom:10px;font-size:12px;padding:4px 10px"
-         onclick="openMeetingOutcomes('${escapeHtml(originMeeting.name)}')">← Back to ${escapeHtml(originMeeting.name)}</button>`
+         onclick="openMeetingOutcomes('${jsArg(originMeeting.name)}')">← Back to ${escapeHtml(originMeeting.name)}</button>`
     : "";
 
   paneBody.innerHTML = `
@@ -3632,8 +3634,8 @@ function renderWeeklySummary(){
         <span class="ws-row-meta">${escapeHtml(u.meeting)}</span>
       </div>
       <div class="ws-row-actions">
-        <button class="icon" title="Mark answered" onclick="markResolved('${escapeHtml(u.meeting)}','question','${u.q.id}');renderWeeklySummary()">✔</button>
-        <button class="icon" title="Open" onclick="openMeetingOutcomes('${escapeHtml(u.meeting)}')">↗</button>
+        <button class="icon" title="Mark answered" onclick="markResolved('${jsArg(u.meeting)}','question','${u.q.id}');renderWeeklySummary()">✔</button>
+        <button class="icon" title="Open" onclick="openMeetingOutcomes('${jsArg(u.meeting)}')">↗</button>
       </div>
     </div>`;
 
@@ -3748,7 +3750,7 @@ function renderWeeklySummary(){
                     <span class="ws-row-meta">${m.date || ""}</span>
                   </div>
                   <div class="ws-row-actions">
-                    <button class="icon" onclick="openMeetingOutcomes('${escapeHtml(m.name)}')">↗</button>
+                    <button class="icon" onclick="openMeetingOutcomes('${jsArg(m.name)}')">↗</button>
                   </div>
                 </div>`).join("")}
             </div>` : ""}
@@ -3987,26 +3989,26 @@ console.log("renderAdmin v2 (with search + archive)");
           <div class="meeting-actions">
             ${!m.archived ? `
               <button class="btn-ghost"
-                onclick="openTranscript('${m.name}')">🧠 Analyze</button>
+                onclick="openTranscript('${jsArg(m.name)}')">🧠 Analyze</button>
 
               <button class="btn-ghost"
-                onclick="openMeetingOutcomes('${m.name}')">📌 Outcomes</button>
+                onclick="openMeetingOutcomes('${jsArg(m.name)}')">📌 Outcomes</button>
 
               <button class="btn-ghost"
-                onclick="openMeetingTimeline('${m.name}')">🧾 Timeline</button>
+                onclick="openMeetingTimeline('${jsArg(m.name)}')">🧾 Timeline</button>
             ` : ``}
 
             ${m.name !== "My Tasks" ? `
               ${m.archived ? `
                 <button class="btn-ghost"
-                  onclick="restoreMeeting('${m.name}')">♻ Restore</button>
+                  onclick="restoreMeeting('${jsArg(m.name)}')">♻ Restore</button>
               ` : `
                 <button class="btn-ghost"
-                  onclick="archiveMeeting('${m.name}')">📦 Archive</button>
+                  onclick="archiveMeeting('${jsArg(m.name)}')">📦 Archive</button>
 
                 <button class="icon"
                   title="Rename"
-                  onclick="renameMeeting('${m.name}')">✏</button>
+                  onclick="renameMeeting('${jsArg(m.name)}')">✏</button>
               `}
             ` : ""}
           </div>
@@ -4115,7 +4117,7 @@ if (filters.hideClosed) {
       <h2 style="margin:0">Tasks${view.type==="meeting" ? ` — ${escapeHtml(view.value)}` : ""}</h2>
       ${view.type === "meeting" ? `
         <button class="secondary" style="font-size:13px;padding:6px 12px"
-          onclick="generatePreMeetingBrief('${escapeHtml(view.value)}')">
+          onclick="generatePreMeetingBrief('${jsArg(view.value)}')">
           📋 Pre-Meeting Brief
         </button>` : ""}
     </div>
@@ -4181,7 +4183,7 @@ if (filters.hideClosed) {
               <button class="date-quick-btn" onclick="updateTaskDue('${t.id}', dateOffset(7))">+7</button>
             </div>
 		 </td>
-          <td style="cursor:pointer" onclick="setView('meeting','${escapeHtml(t.origin)}')" title="Go to ${escapeHtml(t.origin)}">
+          <td style="cursor:pointer" onclick="setView('meeting','${jsArg(t.origin)}')" title="Go to ${escapeHtml(t.origin)}">
             <span style="display:inline-block;padding:2px 8px;border-radius:99px;font-size:11px;font-weight:600;background:hsl(${originHue(t.origin)},70%,93%);color:hsl(${originHue(t.origin)},60%,32%)">${escapeHtml(t.origin)}</span>
             ${t.decisionId ? `<br><small>Decision-linked</small>` : ""}
 			</td>
@@ -4877,6 +4879,11 @@ function renderTasksPreserveSearch(){
     }
   });
 }
+// For values placed inside onclick="fn('…')" handlers: JS-string-escape FIRST (browsers
+// HTML-decode attributes before running them, so escapeHtml alone can be broken out of), then HTML-escape.
+function jsArg(s){
+  return escapeHtml(String(s == null ? "" : s).replace(/\\/g, "\\\\").replace(/'/g, "\\'").replace(/\r?\n/g, " "));
+}
 function escapeHtml(str){
   return String(str == null ? "" : str)
     .replace(/&/g,"&amp;")
@@ -5047,14 +5054,14 @@ function renderFocusToday() {
 
   const questionCard = (u) => `
     <div class="focus-card">
-      <div class="focus-card-body" onclick="openMeetingOutcomes('${escapeHtml(u.meeting)}')">
+      <div class="focus-card-body" onclick="openMeetingOutcomes('${jsArg(u.meeting)}')">
         <div class="focus-card-title">${escapeHtml(u.question.text)}</div>
         <div class="focus-card-meta">${escapeHtml(u.meeting)}</div>
         ${u.question.answer ? `<div style="margin-top:3px;font-size:12px;color:var(--muted);white-space:normal;line-height:1.5">💡 ${escapeHtml(u.question.answer)}</div>` : ""}
       </div>
       <div class="focus-card-actions">
-        <button class="icon" title="Mark answered" onclick="event.stopPropagation();markResolved('${escapeHtml(u.meeting)}','question','${u.question.id}');renderFocusToday()">✔</button>
-        <button class="icon" title="Open meeting" onclick="event.stopPropagation();setView('meeting','${escapeHtml(u.meeting)}')">→</button>
+        <button class="icon" title="Mark answered" onclick="event.stopPropagation();markResolved('${jsArg(u.meeting)}','question','${u.question.id}');renderFocusToday()">✔</button>
+        <button class="icon" title="Open meeting" onclick="event.stopPropagation();setView('meeting','${jsArg(u.meeting)}')">→</button>
       </div>
     </div>`;
 
@@ -7219,14 +7226,14 @@ function renderMeetingOutcomes(){
         html += `
           <div class="note ${item.read ? 'read' : 'unread'}"
                data-outcome-id="${item.id}"
-               onclick="openOutcomeItem('${m.name}','${item._type}','${item.id}')">
+               onclick="openOutcomeItem('${jsArg(m.name)}','${item._type}','${item.id}')">
 
             <label class="toggle" title="Mark read / unread"
                    onclick="event.stopPropagation()">
               <input type="checkbox"
                 ${item.read ? "checked" : ""}
                 onclick="event.stopPropagation();
-                         toggleOutcomeRead('${item._type}','${m.name}','${item.id}')">
+                         toggleOutcomeRead('${item._type}','${jsArg(m.name)}','${item.id}')">
               <span class="toggle-slider"></span>
             </label>
         `;
@@ -7268,7 +7275,7 @@ if (item._type === "question") {
   const qBorder = item.resolved ? "var(--accent)" : "var(--border)";
   const qTitle  = item.resolved ? "Reopen question" : "Mark as answered";
   const qLabel  = item.resolved ? "✓ Answered" : "Mark Answered";
-  html += `<button class="icon" style="font-size:11px;padding:2px 6px;border-radius:6px;background:${qBg};color:${qColor};border:1px solid ${qBorder}" title="${qTitle}" onclick="event.stopPropagation();markResolved('${m.name}','question','${item.id}')">${qLabel}</button>`;
+  html += `<button class="icon" style="font-size:11px;padding:2px 6px;border-radius:6px;background:${qBg};color:${qColor};border:1px solid ${qBorder}" title="${qTitle}" onclick="event.stopPropagation();markResolved('${jsArg(m.name)}','question','${item.id}')">${qLabel}</button>`;
 }
 if (item._type === "risk") {
   const rBg     = item.resolved ? "var(--accent)" : "none";
@@ -7276,7 +7283,7 @@ if (item._type === "risk") {
   const rBorder = item.resolved ? "var(--accent)" : "var(--border)";
   const rTitle  = item.resolved ? "Reopen risk" : "Mark as mitigated";
   const rLabel  = item.resolved ? "✓ Mitigated" : "Mark Mitigated";
-  html += `<button class="icon" style="font-size:11px;padding:2px 6px;border-radius:6px;background:${rBg};color:${rColor};border:1px solid ${rBorder}" title="${rTitle}" onclick="event.stopPropagation();markResolved('${m.name}','risk','${item.id}')">${rLabel}</button>`;
+  html += `<button class="icon" style="font-size:11px;padding:2px 6px;border-radius:6px;background:${rBg};color:${rColor};border:1px solid ${rBorder}" title="${rTitle}" onclick="event.stopPropagation();markResolved('${jsArg(m.name)}','risk','${item.id}')">${rLabel}</button>`;
 }
 
         html += `
@@ -7368,7 +7375,7 @@ function renderOutcomePane(){
   const updates = Array.isArray(item.updates) ? item.updates : [];
   let html = `
     <button class="secondary" style="margin-bottom:10px;font-size:12px;padding:4px 10px"
-      onclick="openMeetingOutcomes('${escapeHtml(m.name)}')">← Back to ${escapeHtml(m.name)}</button>`;
+      onclick="openMeetingOutcomes('${jsArg(m.name)}')">← Back to ${escapeHtml(m.name)}</button>`;
 
   html += updates.map(u => `
     <div class="note">
