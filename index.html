@@ -1314,6 +1314,113 @@ td[contenteditable]:focus {
   border-bottom: 2px solid var(--accent);
   outline: none;
 }
+
+/* ================= MODERN UI 2.0 (override layer — keep last) ================= */
+:root{
+  --bg:#f3f5fa; --fg:#101523; --muted:#6b7280;
+  --card:#ffffff; --border:#e5e9f2;
+  --accent:#4f6df5; --accent2:#7c5cff; --danger:#e11d48;
+  --radius:14px;
+  --shadow-sm:0 1px 2px rgba(16,21,35,.05), 0 2px 8px rgba(16,21,35,.04);
+  --shadow-md:0 4px 12px rgba(16,21,35,.07), 0 12px 32px rgba(16,21,35,.06);
+  --grad:linear-gradient(135deg, var(--accent), var(--accent2));
+}
+[data-theme="dark"]{
+  --bg:#0b1020; --fg:#e7eaf3; --muted:#8e97ad;
+  --card:#131a2e; --border:#232c45;
+  --accent:#6d8bff; --accent2:#9b7bff;
+  --panel-bg:#131a2e; --border-color:#232c45;
+  --ns:#131a2e; --ip:#0c2f49; --pd:#3b2e07; --cl:#0a3d2e; --over:#4c1420;
+  --shadow-sm:0 1px 2px rgba(0,0,0,.3), 0 2px 8px rgba(0,0,0,.25);
+  --shadow-md:0 4px 12px rgba(0,0,0,.35), 0 12px 32px rgba(0,0,0,.3);
+}
+body{ font-family:Inter,"Product Sans",system-ui,-apple-system,"Segoe UI",sans-serif; }
+
+/* Header: frosted glass + gradient brand */
+header{
+  background:color-mix(in srgb, var(--bg) 78%, transparent);
+  backdrop-filter:blur(14px); -webkit-backdrop-filter:blur(14px);
+  box-shadow:none; border-bottom:1px solid var(--border);
+}
+header > div:first-child > strong{
+  background:var(--grad); -webkit-background-clip:text; background-clip:text; color:transparent;
+  font-size:16px; letter-spacing:.2px;
+}
+
+/* Buttons */
+button{
+  background:var(--grad);
+  border-radius:10px; font-weight:600; font-size:13px;
+  box-shadow:0 2px 8px color-mix(in srgb, var(--accent) 30%, transparent);
+  transition:transform .12s ease, box-shadow .12s ease, filter .12s ease;
+}
+button:hover{ filter:brightness(1.06); transform:translateY(-1px); box-shadow:0 4px 14px color-mix(in srgb, var(--accent) 38%, transparent); }
+button:active{ transform:translateY(0); }
+button.secondary{
+  background:var(--card); color:var(--fg); border:1px solid var(--border); box-shadow:var(--shadow-sm); font-weight:500;
+}
+button.secondary:hover{ border-color:color-mix(in srgb, var(--accent) 45%, var(--border)); color:var(--accent); filter:none; }
+button.icon{ background:transparent; color:var(--muted); box-shadow:none; }
+button.icon:hover{ background:color-mix(in srgb, var(--accent) 10%, transparent); color:var(--accent); transform:none; box-shadow:none; }
+button.danger{ background:linear-gradient(135deg,#ef4444,#e11d48); }
+
+/* Inputs */
+input, textarea, select{
+  background:var(--card); color:var(--fg);
+  border:1px solid var(--border); border-radius:10px; padding:8px 11px;
+  font-family:inherit; font-size:13px;
+  transition:border-color .15s ease, box-shadow .15s ease;
+}
+input:focus, textarea:focus, select:focus{
+  outline:none; border-color:var(--accent);
+  box-shadow:0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent);
+}
+
+/* Sidebar */
+#sidebar{ border:1px solid var(--border); box-shadow:var(--shadow-sm); border-radius:var(--radius); }
+aside .item{ border-radius:10px; transition:background .15s ease, color .15s ease, transform .15s ease; }
+aside .item:hover{ background:color-mix(in srgb, var(--accent) 9%, transparent); transform:translateX(2px); }
+aside .item.active{
+  background:var(--grad); color:#fff;
+  box-shadow:0 2px 10px color-mix(in srgb, var(--accent) 35%, transparent);
+}
+aside h3{ text-transform:uppercase; font-size:11px; letter-spacing:.08em; color:var(--muted); }
+
+/* Cards & panels */
+.focus-card, .analytics-card, .kanban-card, .announcement-card, .chart-box,
+.modal-content, .ws-section, .ai-summary, .lock-box{
+  border-radius:var(--radius); border:1px solid var(--border); box-shadow:var(--shadow-sm);
+  transition:box-shadow .18s ease, transform .18s ease, border-color .18s ease;
+}
+.focus-card:hover, .kanban-card:hover, .analytics-card:hover{
+  box-shadow:var(--shadow-md); transform:translateY(-2px);
+  border-color:color-mix(in srgb, var(--accent) 30%, var(--border));
+}
+.modal-content{ box-shadow:var(--shadow-md); }
+
+/* Tables */
+th{
+  text-transform:uppercase; font-size:11px; letter-spacing:.07em; color:var(--muted);
+  border-bottom:1px solid var(--border);
+}
+tr:hover td{ background:color-mix(in srgb, var(--accent) 5%, transparent); }
+
+/* Badges & pills */
+.status-badge, .tag-pill, .tag, .badge{ border-radius:999px; font-weight:600; letter-spacing:.02em; }
+
+/* Toasts */
+.toast{ border-radius:12px; box-shadow:var(--shadow-md); backdrop-filter:blur(10px); }
+
+/* Thin scrollbars everywhere */
+*::-webkit-scrollbar{ width:8px; height:8px; }
+*::-webkit-scrollbar-thumb{ background:color-mix(in srgb, var(--muted) 35%, transparent); border-radius:8px; }
+*::-webkit-scrollbar-thumb:hover{ background:color-mix(in srgb, var(--muted) 55%, transparent); }
+*::-webkit-scrollbar-track{ background:transparent; }
+
+/* Sage panel polish */
+#askModal{ box-shadow:var(--shadow-md); }
+.ask-you{ background:var(--grad); color:#fff; border:none; }
+.ask-sage{ border-radius:var(--radius); box-shadow:var(--shadow-sm); }
 </style>
 </head>
 
@@ -1383,6 +1490,10 @@ td[contenteditable]:focus {
     • Ask anything about your meetings, tasks, decisions, risks, questions and session summaries — answers cite meetings and dates.<br>
     • Follow-ups work: the last 8 exchanges are remembered (survives reloads).<br>
     • <strong style="color:var(--text)">Tell Sage news and it updates your records</strong> — e.g. <em>"the order was signed, and Tram confirmed admin access"</em> answers the matching open questions, resolves risks, logs decisions, and shows ✏️ what it changed.<br>
+    • <strong style="color:var(--text)">Manage tasks by chat</strong> — <em>"close the EKS build task"</em>, <em>"push the invoice task to Friday"</em>, <em>"add a task: send Tram the admin form, due Thursday"</em>.<br>
+    • <strong style="color:var(--text)">Draft updates</strong> — <em>"draft my weekly status for management"</em> writes a ready-to-send update from your real records.<br>
+    • <strong style="color:var(--text)">Meeting prep</strong> — <em>"prep me for the 3pm"</em> or <em>"prep me for TOC ADC"</em>: talking points, overdue items, open questions, commitments to chase.<br>
+    • <strong style="color:var(--text)">Chase list</strong> — <em>"what do I chase Everette for?"</em> scans all meetings for that person's open commitments with ages.<br>
     <strong style="color:var(--text)">Standing notes (no AI cost)</strong><br>
     • <code>note:</code> or <code>remember:</code> or <code>remind me …</code> — saves a note; it pops up with 📌 whenever a related question is asked.<br>
     &nbsp;&nbsp;e.g. <em>remind me to escalate licensing whenever I ask regarding SailPoint</em><br>
@@ -4923,7 +5034,8 @@ function renderFocusToday() {
     <div class="focus-card">
       <div class="focus-card-body" onclick="openMeetingOutcomes('${escapeHtml(u.meeting)}')">
         <div class="focus-card-title">${escapeHtml(u.question.text)}</div>
-        <div class="focus-card-meta">${escapeHtml(u.meeting)}${u.question.answer ? ` · 💡 ${escapeHtml(u.question.answer.slice(0,80))}…` : ""}</div>
+        <div class="focus-card-meta">${escapeHtml(u.meeting)}</div>
+        ${u.question.answer ? `<div style="margin-top:3px;font-size:12px;color:var(--muted);white-space:normal;line-height:1.5">💡 ${escapeHtml(u.question.answer)}</div>` : ""}
       </div>
       <div class="focus-card-actions">
         <button class="icon" title="Mark answered" onclick="event.stopPropagation();markResolved('${escapeHtml(u.meeting)}','question','${u.question.id}');renderFocusToday()">✔</button>
@@ -5700,6 +5812,12 @@ function buildDataContext(){
     (m.decisions || []).forEach(d => lines.push("Decision (" + (d.ts || "").slice(0, 10) + "): " + d.text));
     (m.questions || []).forEach(q => lines.push("Question" + (q.resolved ? " (resolved)" : " (open)") + ": " + q.text + (q.answer ? " — Answer: " + q.answer : "")));
     (m.risks || []).forEach(r => lines.push("Risk (" + (r.ts || "").slice(0, 10) + "): " + r.text));
+    // others' open commitments — so Sage can prep meetings and build per-person chase lists
+    (m.task_candidates || []).forEach(tc => {
+      if (tc.converted) return;
+      const o = extractOwnerTagsFromText(tc.text);
+      if (o && !/deepak/i.test(o)) lines.push("Commitment by " + o + " (" + (tc.ts || "").slice(0, 10) + ", open): " + cleanOutcomeText(tc.text));
+    });
   });
   db.tasks.forEach(t => lines.push(
     "Task [" + t.status + "]" + (t.due ? " due " + t.due : "") + " (from " + (t.origin || "manual") + "): " + t.title +
@@ -5778,6 +5896,27 @@ function applySageUpdates(parsed){
     m.decisions.push({ id: crypto.randomUUID(), text: d.text, ts: new Date().toISOString(), read: false, linkedTasks: [] });
     done.push("decision logged: " + d.text.slice(0, 70) + " (" + m.name + ")");
   });
+  (parsed.task_actions || []).forEach(t => {
+    if (t.action === "create") {
+      if (!t.title) return;
+      if (db.tasks.some(x => x.status !== "Closed" && norm(x.title) === norm(t.title))) return;
+      const mm = t.meeting ? findMeeting(t.meeting) : null;
+      db.tasks.push({ id: crypto.randomUUID(), title: t.title, tags: [], status: "Not Started",
+        due: /^\d{4}-\d{2}-\d{2}$/.test(t.due || "") ? t.due : "",
+        created: new Date().toISOString().slice(0, 10), origin: mm ? mm.name : "Sage", updates: [], decisionId: null });
+      done.push("task created: " + t.title.slice(0, 70) + (t.due ? " (due " + t.due + ")" : ""));
+    } else {
+      if (!t.match) return;
+      const task = db.tasks.find(x => x.status !== "Closed" &&
+        (norm(x.title).includes(norm(t.match).slice(0, 80)) || norm(t.match).includes(norm(x.title).slice(0, 80))));
+      if (!task) return;
+      if (t.action === "close") { task.status = "Closed"; done.push("task closed: " + task.title.slice(0, 70)); }
+      else if (t.action === "set_due" && /^\d{4}-\d{2}-\d{2}$/.test(t.due || "")) {
+        task.due = t.due; done.push("task re-dated to " + t.due + ": " + task.title.slice(0, 70));
+      }
+      if (done.length) task.updated = new Date().toISOString();
+    }
+  });
   if (done.length) { saveDB(); render(); }
   return done;
 }
@@ -5806,12 +5945,20 @@ async function askData(){
       "Answer the question using ONLY the meeting/task data below. Be brief and specific; cite meeting names and dates. Today is " +
       new Date().toDateString() + ". If the data doesn't contain the answer, say so plainly." +
       "\nThe topic may span SEVERAL meetings — check all of them, connect related threads (same workstream, person, system or deadline), and note contradictions or timeline shifts between meetings when you see them." +
-      "\nFormat the reply for quick scanning: short lines, \"- \" bullets for lists, **bold** for key names, dates and verdicts. No headers, no other markdown." +
+      "\nCLARIFY INSTEAD OF DUMPING: if the question is ambiguous or would match many unrelated items (several meetings, people or workstreams could fit), do NOT dump everything — reply with ONE short counter-question offering the 2-4 most likely interpretations as options, so the next answer can be precise. Only ask when it genuinely changes the answer; when one reading is clearly the best, just answer it." +
+      "\nFormat the reply for quick scanning: short lines, \"- \" bullets for lists, **bold** for key names, dates and verdicts. No headers, no other markdown. Any timeline or dated sequence goes NEWEST FIRST — latest info on top, oldest last." +
       "\n\nRECORD UPDATES — if MY MESSAGE itself states new information (an answer to an open question, a risk that is now resolved, a decision that was made), capture it in \"updates\"/\"new_decisions\". Match \"match\" to the EXACT text of the open item in the data. If my message is only a question, leave both arrays EMPTY. Never invent updates from the data alone." +
+      "\nTASK ACTIONS — if MY MESSAGE asks to create, close/complete, or re-date a task, capture it in \"task_actions\": action \"create\" (with title verb-first, optional due YYYY-MM-DD and meeting), \"close\" or \"set_due\" (with match = the EXACT title of the task in the data, and due for set_due). Relative dates (Friday, next week) → resolve to YYYY-MM-DD from today. Otherwise leave it EMPTY." +
+      "\nDRAFTING — if I ask you to draft something (status update, email, message, summary for someone), write the complete ready-to-send draft in \"reply\": professional, specific, grounded in the data (what closed, what moved, what's blocked and why), newest first. No placeholders unless information is genuinely missing." +
+      "\nMEETING PREP — if I ask to be prepped for a meeting (by name or by time from TODAY'S CALENDAR), build the brief: 3-5 top talking points first, then overdue items, open questions (oldest first with ages), risks, others' open commitments to chase for status, and what changed last session." +
+      "\nCHASE LIST — if I ask what to chase from a person, scan ALL meetings for that person: their open commitments, questions they owe answers on, overdue tasks involving them — each with meeting, date and how long it's been open, newest first." +
       "\n\nReturn strict JSON only, no markdown fences:\n" +
-      '{"reply":"<your answer>","updates":[{"meeting":"<exact meeting name>","type":"question|risk","match":"<exact text of the open item>","answer":"<the answer I gave>"}],"new_decisions":[{"meeting":"<exact meeting name>","text":"<decision statement>"}]}' +
+      '{"reply":"<your answer>","updates":[{"meeting":"<exact meeting name>","type":"question|risk","match":"<exact text of the open item>","answer":"<the answer I gave>"}],"new_decisions":[{"meeting":"<exact meeting name>","text":"<decision statement>"}],"task_actions":[{"action":"create|close|set_due","match":"<exact existing task title>","title":"<for create>","due":"YYYY-MM-DD or empty","meeting":"<for create, optional>"}]}' +
       (prior ? "\n\nEARLIER EXCHANGES (the question may be a follow-up to these):\n" + prior : "") +
       (askNotes.length ? "\n\nMY STANDING NOTES — if any relate to this question, start the reply with that note prefixed 📌; ignore unrelated ones silently:\n" + askNotes.map(n => "- " + n).join("\n") : "") +
+      (() => { const s = JSON.parse(localStorage.getItem("gcalTodayEvents") || "{}");
+        const n = new Date(), t = n.getFullYear() + "-" + String(n.getMonth() + 1).padStart(2, "0") + "-" + String(n.getDate()).padStart(2, "0");
+        return s.d === t && (s.ev || []).length ? "\n\nTODAY'S CALENDAR:\n" + s.ev.join("\n") : ""; })() +
       "\n\nMY MESSAGE: " + q + "\n\nDATA:\n" + buildDataContext());
     let a = raw, parsed = null;
     try {
