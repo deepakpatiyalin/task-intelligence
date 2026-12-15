@@ -5603,6 +5603,9 @@ async function syncGmail(){
     const known = [...knownNames].filter(n => n.length > 3);
     const candidates = metas.filter(msg => {
       const from = gmailHeader(msg, "From"), subj = gmailHeader(msg, "Subject");
+      // calendar sync already imports meeting notes docs — drop Google's own notes/share/invite emails outright
+      if (/calendar-notification@google\.com|drive-shares.*@google\.com|meetings-noreply@google\.com|gemini.*@google\.com/i.test(from) ||
+          (/@google\.com/i.test(from) && /notes from|meeting notes|shared (a |an )?(document|file)|invitation:|accepted:|declined:|updated invitation/i.test(subj))) return false;
       const text = (from + " " + subj + " " + (msg.snippet || "")).toLowerCase();
       const machine = gmailHeader(msg, "List-Unsubscribe") ||
         /no-?reply|donotreply|notification|alerts?@|jira@|github@|mailer-daemon/i.test(from) ||
