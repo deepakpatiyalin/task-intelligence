@@ -5611,12 +5611,13 @@ async function syncGmail(){
     });
 
     let folded = 0, flagged = 0;
-    if (candidates.length) {
-      // one AI triage call over headers+snippets
-      busyBtn("btnSyncMail", "🤖 Triaging " + candidates.length + "…");
-      const meetingNames = db.meetings.filter(m => !m.archived).map(m => m.name);
-      const listing = candidates.map((msg, i) =>
-        "[" + i + "] From: " + gmailHeader(msg, "From") + " | Subject: " + gmailHeader(msg, "Subject") + " | " + (msg.snippet || "")).join("\n");
+    const meetingNames = db.meetings.filter(m => !m.archived).map(m => m.name);
+    // triage in batches of 40 so the JSON reply never hits the output limit
+    for (let b = 0; b < candidates.length; b += 40) {
+      const batch = candidates.slice(b, b + 40);
+      busyBtn("btnSyncMail", "🤖 Triaging " + (b + batch.length) + "/" + candidates.length + "…");
+      const listing = batch.map((msg, i) =>
+        "[" + i + "] From: " + gmailHeader(msg, "From") + " | Subject: " + gmailHeader(msg, "Subject") + " | " + (msg.snippet || "").slice(0, 160)).join("\n");
       const raw = await callClaude(
         "You triage Deepak Patiyal's work inbox. His projects/meetings: " + meetingNames.join("; ") +
         '\nFor each email below, output strict JSON only: {"emails":[{"n":<index>,"bucket":"project"|"attention"|"noise","meeting":"<exact project name if bucket=project>","reason":"<for attention: one short line why Deepak must act>","due":"YYYY-MM-DD or empty"}]}\n' +
@@ -5624,7 +5625,7 @@ async function syncGmail(){
       let tri; try { tri = JSON.parse(raw.slice(raw.indexOf("{"), raw.lastIndexOf("}") + 1)).emails || []; } catch { tri = []; }
 
       for (const t of tri) {
-        const msg = candidates[t.n];
+        const msg = batch[t.n];
         if (!msg) continue;
         const dateISO = new Date(parseInt(msg.internalDate) || Date.now()).toISOString().slice(0, 10);
         if (t.bucket === "project") {
