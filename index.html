@@ -2069,6 +2069,7 @@ db.meetings.forEach(m => {
 
 
 
+if (!Array.isArray(db.attention)) db.attention = [];
 if (!Array.isArray(db.announcements)) {
   db.announcements = [];
 }
@@ -3895,6 +3896,7 @@ console.log("renderAdmin v2 (with search + archive)");
           style="flex:1;min-width:260px;font-family:monospace;font-size:13px;padding:7px 10px;border:1px solid var(--border);border-radius:6px;background:var(--bg);color:var(--fg)">
         <button onclick="saveGoogleClientId()">Save ID</button>
         <button id="btnSyncCal" onclick="syncGoogleCalendar()">🔄 Sync Calendar</button>
+        <button id="btnSyncMail" onclick="syncGmail()">📧 Sync Mail</button>
         <button id="btnAnalyzePending" class="secondary" onclick="analyzeAllTranscripts()">🤖 Analyze pending</button>
         <button class="secondary" title="Delete meetings that have no notes, no outcomes and no tasks" onclick="removeEmptyMeetings()">🧹 Remove empty meetings</button>
         <button id="btnBackfill" class="secondary" title="Generate 80/20 summaries for the last 30 days of meeting notes that don't have one yet" onclick="backfillSummaries()">🧾 Backfill summaries</button>
@@ -5093,6 +5095,25 @@ function renderFocusToday() {
       ${overdueTasks.length ? overdueTasks.map(t => taskCard(t, "overdue")).join("") : '<div class="focus-empty">No overdue tasks 🎉</div>'}
     </div>
 
+    ${(db.attention || []).some(a => !a.dismissed) ? `
+    <h3 style="color:#0ea5e9;font-size:13px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;margin:0 0 8px">
+      📬 Needs Your Attention <span style="font-weight:400;color:var(--muted)">(${db.attention.filter(a => !a.dismissed).length})</span>
+    </h3>
+    <div style="margin-bottom:20px">
+      ${db.attention.filter(a => !a.dismissed).map(a => `
+      <div class="focus-card">
+        <div class="focus-card-body">
+          <div class="focus-card-title">${escapeHtml(a.subject)}${a.due ? ` <span style="color:#d97706;font-weight:600;font-size:12px">· due ${escapeHtml(a.due)}</span>` : ""}</div>
+          <div class="focus-card-meta">${escapeHtml(a.from)} · ${escapeHtml(a.date)}</div>
+          ${a.reason ? `<div style="margin-top:3px;font-size:12px;color:var(--muted);white-space:normal">💡 ${escapeHtml(a.reason)}</div>` : ""}
+        </div>
+        <div class="focus-card-actions">
+          <button class="icon" title="Create task" onclick="attnPromote('${a.id}')">➕</button>
+          <button class="icon" title="Dismiss" onclick="attnDismiss('${a.id}')">✖</button>
+        </div>
+      </div>`).join("")}
+    </div>` : ""}
+
     <h3 style="color:#d97706;font-size:13px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;margin:0 0 8px">
       🟠 Due Today / Tomorrow <span style="font-weight:400;color:var(--muted)">(${upcomingTasks.length})</span>
     </h3>
@@ -5320,7 +5341,7 @@ function getGoogleToken(){
   return loadGIS().then(() => new Promise((res, rej) => {
     google.accounts.oauth2.initTokenClient({
       client_id: localStorage.getItem("googleClientId"),
-      scope: "https://www.googleapis.com/auth/calendar.readonly https://www.googleapis.com/auth/drive.readonly",
+      scope: "https://www.googleapis.com/auth/calendar.readonly https://www.googleapis.com/auth/drive.readonly https://www.googleapis.com/auth/gmail.readonly",
       callback: t => t.access_token ? res(t.access_token) : rej(new Error(t.error || "no token returned")),
       error_callback: e => rej(new Error(e.message || "sign-in cancelled"))
     }).requestAccessToken();
@@ -5521,6 +5542,148 @@ async function addEmailContext(){
     busyBtn("btnEmailCtxSave");
     document.getElementById("emailCtxModal").style.display = "none";
   }
+}
+
+/* ---------- Gmail sync (read-only) ---------- */
+// action words that rescue machine-mail (renewals, approvals, security, expiries, travel changes)
+const GMAIL_RESCUE = /renew|expir|cancel|payment|invoice|overdue|\bdue\b|deadline|reminder|last day|action required|suspend|deactivat|final notice|password|sign.?in|suspicious|verif|\b2fa\b|\bmfa\b|access (grant|revok)|approv|signature|docusign|review request|timesheet|expense|certificate|domain|license|storage full|quota|limit reached|refund|chargeback|declined|flight|reschedul|itinerary/i;
+
+function gmailHeader(msg, name){
+  const h = ((msg.payload || {}).headers || []).find(x => x.name.toLowerCase() === name.toLowerCase());
+  return h ? h.value : "";
+}
+function gmailBody(msg){
+  // walk MIME parts for text/plain; fall back to stripped html, then snippet
+  const dec = d => { try { return decodeURIComponent(escape(atob(d.replace(/-/g, "+").replace(/_/g, "/")))); } catch { return ""; } };
+  const walk = (part, want) => {
+    if (!part) return "";
+    if (part.mimeType === want && (part.body || {}).data) return dec(part.body.data);
+    for (const sub of part.parts || []) { const t = walk(sub, want); if (t) return t; }
+    return "";
+  };
+  return walk(msg.payload, "text/plain")
+      || walk(msg.payload, "text/html").replace(/<style[\s\S]*?<\/style>/gi, "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ")
+      || msg.snippet || "";
+}
+
+async function syncGmail(){
+  if (location.protocol === "file:") { notify("Google sign-in needs http(s) — open the app via your hosted URL", "error", 9000); return; }
+  if (!localStorage.getItem("googleClientId")) { notify("Save your Google OAuth Client ID first", "error", 7000); return; }
+  if (!localStorage.getItem("claudeApiKey")) { notify("Mail triage needs your Claude API key (Settings)", "error", 7000); return; }
+  try {
+    busyBtn("btnSyncMail", "⏳ Signing in…");
+    const token = await getGoogleToken();
+    const H = { Authorization: "Bearer " + token };
+    const api = "https://www.googleapis.com/gmail/v1/users/me/messages";
+    const lastTs = parseInt(localStorage.getItem("gmailLastSync")) || 0;
+    const q = "in:inbox " + (lastTs ? "after:" + (lastTs - 120) : "newer_than:7d");
+    busyBtn("btnSyncMail", "⏳ Listing mail…");
+    const r = await fetch(api + "?maxResults=500&q=" + encodeURIComponent(q), { headers: H });
+    if (!r.ok) throw new Error("Gmail API error " + r.status + (r.status === 403 ? " — your Google admin may not allow mail access" : ""));
+    const seen = new Set(JSON.parse(localStorage.getItem("gmailSeenIds") || "[]"));
+    const ids = ((await r.json()).messages || []).map(m => m.id).filter(id => !seen.has(id));
+    if (!ids.length) { localStorage.setItem("gmailLastSync", Math.floor(Date.now() / 1000)); notify("📧 Mail synced — nothing new", "success", 5000); return; }
+
+    // metadata pass (free of AI): headers + snippet, in parallel chunks
+    busyBtn("btnSyncMail", "⏳ Reading headers (" + ids.length + ")…");
+    const metas = [];
+    for (let i = 0; i < ids.length; i += 10) {
+      const chunk = await Promise.all(ids.slice(i, i + 10).map(id =>
+        fetch(api + "/" + id + "?format=metadata&metadataHeaders=From&metadataHeaders=To&metadataHeaders=Subject&metadataHeaders=List-Unsubscribe", { headers: H })
+          .then(x => x.ok ? x.json() : null).catch(() => null)));
+      metas.push(...chunk.filter(Boolean));
+    }
+
+    // local pre-filter: drop broadcast machine-mail unless an action word or a known person/project appears
+    const knownNames = new Set();
+    db.meetings.forEach(m => {
+      knownNames.add(m.name.toLowerCase());
+      (m.task_candidates || []).forEach(tc => { if (tc.owner) knownNames.add(tc.owner.toLowerCase()); });
+    });
+    const known = [...knownNames].filter(n => n.length > 3);
+    const candidates = metas.filter(msg => {
+      const from = gmailHeader(msg, "From"), subj = gmailHeader(msg, "Subject");
+      const text = (from + " " + subj + " " + (msg.snippet || "")).toLowerCase();
+      const machine = gmailHeader(msg, "List-Unsubscribe") ||
+        /no-?reply|donotreply|notification|alerts?@|jira@|github@|mailer-daemon/i.test(from) ||
+        (msg.labelIds || []).some(l => ["CATEGORY_PROMOTIONS", "CATEGORY_SOCIAL", "CATEGORY_FORUMS", "CATEGORY_UPDATES"].includes(l));
+      return !machine || GMAIL_RESCUE.test(subj + " " + (msg.snippet || "")) || known.some(n => text.includes(n));
+    });
+
+    let folded = 0, flagged = 0;
+    if (candidates.length) {
+      // one AI triage call over headers+snippets
+      busyBtn("btnSyncMail", "🤖 Triaging " + candidates.length + "…");
+      const meetingNames = db.meetings.filter(m => !m.archived).map(m => m.name);
+      const listing = candidates.map((msg, i) =>
+        "[" + i + "] From: " + gmailHeader(msg, "From") + " | Subject: " + gmailHeader(msg, "Subject") + " | " + (msg.snippet || "")).join("\n");
+      const raw = await callClaude(
+        "You triage Deepak Patiyal's work inbox. His projects/meetings: " + meetingNames.join("; ") +
+        '\nFor each email below, output strict JSON only: {"emails":[{"n":<index>,"bucket":"project"|"attention"|"noise","meeting":"<exact project name if bucket=project>","reason":"<for attention: one short line why Deepak must act>","due":"YYYY-MM-DD or empty"}]}\n' +
+        "bucket=project: clearly about one of his listed projects. bucket=attention: needs Deepak's action/decision (a direct request, approval, deadline, renewal, security alert) but fits no listed project. bucket=noise: everything else — FYIs, newsletters, marketing, automated chatter.\nEmails:\n" + listing);
+      let tri; try { tri = JSON.parse(raw.slice(raw.indexOf("{"), raw.lastIndexOf("}") + 1)).emails || []; } catch { tri = []; }
+
+      for (const t of tri) {
+        const msg = candidates[t.n];
+        if (!msg) continue;
+        const dateISO = new Date(parseInt(msg.internalDate) || Date.now()).toISOString().slice(0, 10);
+        if (t.bucket === "project") {
+          const m = db.meetings.find(x => x.name === t.meeting) ||
+                    db.meetings.find(x => x.name.toLowerCase().includes((t.meeting || "").toLowerCase()) && t.meeting);
+          if (!m) continue;
+          busyBtn("btnSyncMail", "🤖 Folding into " + m.name + "…");
+          const full = await fetch(api + "/" + msg.id + "?format=full", { headers: H }).then(x => x.ok ? x.json() : null).catch(() => null);
+          const body = (full ? gmailBody(full) : msg.snippet || "").slice(0, 15000).trim();
+          if (!body || (m.transcript || "").includes(body.slice(0, 200))) continue;
+          const chunk = "--- Email: " + gmailHeader(msg, "Subject") + " (" + dateISO + ") ---\nFrom: " + gmailHeader(msg, "From") + "\n" + body;
+          m.transcript = (m.transcript ? m.transcript + "\n\n" : "") + chunk;
+          try {
+            const data = await analyzeTranscript(chunk, (m.summaries || []).map(x => x.date + ": " + x.text).join("\n"));
+            normalizeMeetingOutcomes(m);
+            const d = dedupNewOutcomes(data, m);
+            saveSelectedOutcomes(data, m, dateISO,
+              { decisions: d.decisions.map(() => true), tasks: d.task_candidates.map(() => true),
+                risks: d.risks.map(() => true), questions: d.questions.map(() => true) },
+              d.decisions, d.task_candidates, d.risks, d.questions, true);
+            folded++;
+          } catch (e) { notify("Email saved to " + m.name + " history; analysis failed: " + e.message, "error", 8000); }
+        } else if (t.bucket === "attention") {
+          if (!db.attention.some(a => a.gmailId === msg.id)) {
+            db.attention.push({ id: crypto.randomUUID(), gmailId: msg.id, from: gmailHeader(msg, "From"),
+              subject: gmailHeader(msg, "Subject"), reason: t.reason || "", due: /^\d{4}-\d{2}-\d{2}$/.test(t.due || "") ? t.due : "",
+              date: dateISO, dismissed: false });
+            flagged++;
+          }
+        }
+      }
+    }
+    // everything listed this round counts as seen, noise included (cap the stored list)
+    metas.forEach(m => seen.add(m.id));
+    localStorage.setItem("gmailSeenIds", JSON.stringify([...seen].slice(-3000)));
+    localStorage.setItem("gmailLastSync", Math.floor(Date.now() / 1000));
+    saveDB(); render();
+    notify("📧 Mail synced ✓ — " + metas.length + " new, " + folded + " folded into projects, " + flagged + " need attention", "success", 9000);
+  } catch (e) {
+    notify("Mail sync failed: " + e.message, "error", 9000);
+  } finally {
+    busyBtn("btnSyncMail");
+  }
+}
+
+function attnPromote(id){
+  const a = db.attention.find(x => x.id === id);
+  if (!a) return;
+  db.tasks.push({ id: crypto.randomUUID(), title: a.subject, status: "Open", due: a.due || "",
+    origin: "Email", tags: [], created: new Date().toISOString(), updated: new Date().toISOString() });
+  a.dismissed = true;
+  saveDB(); render();
+  notify("Task created from email", "success", 4000);
+}
+function attnDismiss(id){
+  const a = db.attention.find(x => x.id === id);
+  if (!a) return;
+  a.dismissed = true;
+  saveDB(); renderFocusToday();
 }
 
 /* ---------- Slack context ---------- */
