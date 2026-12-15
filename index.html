@@ -7316,12 +7316,22 @@ if (item._type === "risk") {
 }
 
 function markResolved(meetingName, type, id){
-  const m = db.meetings.find(x => x.name === meetingName);
-  if (!m) return;
-  const list = type === "question" ? m.questions : m.risks;
-  const item = list.find(x => x.id === id);
-  if (!item) return;
+  // search ALL meetings with this name (duplicates exist after re-imports), and say so if nothing matches
+  const candidates = db.meetings.filter(x => x.name === meetingName);
+  if (!candidates.length) { notify("Could not find meeting: " + meetingName, "error", 5000); return; }
+  let m = null, item = null;
+  for (const c of candidates) {
+    const hit = (type === "question" ? c.questions : c.risks).find(x => x.id === id);
+    if (hit) { m = c; item = hit; break; }
+  }
+  if (!item) { notify("Could not find that " + type + " — try a hard refresh (Cmd+Shift+R)", "error", 5000); return; }
   item.resolved = !item.resolved;
+  // re-imports can duplicate the same item across same-named meetings; keep the twins in step
+  const key = (item.text || "").trim().toLowerCase();
+  if (key) candidates.forEach(c =>
+    (type === "question" ? c.questions : c.risks).forEach(x => {
+      if (x !== item && (x.text || "").trim().toLowerCase() === key) x.resolved = item.resolved;
+    }));
   saveDB();
   renderMeetingOutcomes();
   notify(item.resolved
