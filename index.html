@@ -2070,6 +2070,8 @@ db.meetings.forEach(m => {
 
 
 if (!Array.isArray(db.attention)) db.attention = [];
+if (!Array.isArray(db.declinedThreads)) db.declinedThreads = [];
+if (!Array.isArray(db.declinedTopics)) db.declinedTopics = [];
 if (!Array.isArray(db.announcements)) {
   db.announcements = [];
 }
@@ -5103,13 +5105,16 @@ function renderFocusToday() {
       ${db.attention.filter(a => !a.dismissed).map(a => `
       <div class="focus-card">
         <div class="focus-card-body">
-          <div class="focus-card-title">${escapeHtml(a.subject)}${a.due ? ` <span style="color:#d97706;font-weight:600;font-size:12px">· due ${escapeHtml(a.due)}</span>` : ""}</div>
+          <div class="focus-card-title">${a.kind === "new_project" ? `📁 ${escapeHtml(a.proposedName || a.subject)} <span style="font-weight:400;color:var(--muted);font-size:12px">· new project?</span>` : escapeHtml(a.subject)}${a.due ? ` <span style="color:#d97706;font-weight:600;font-size:12px">· due ${escapeHtml(a.due)}</span>` : ""}</div>
           <div class="focus-card-meta">${escapeHtml(a.from)} · ${escapeHtml(a.date)}</div>
           ${a.reason ? `<div style="margin-top:3px;font-size:12px;color:var(--muted);white-space:normal">💡 ${escapeHtml(a.reason)}</div>` : ""}
         </div>
         <div class="focus-card-actions">
-          <button class="icon" title="Create task" onclick="attnPromote('${a.id}')">➕</button>
-          <button class="icon" title="Dismiss" onclick="attnDismiss('${a.id}')">✖</button>
+          ${a.kind === "new_project"
+            ? `<button class="icon" title="Create project" onclick="attnApprove('${a.id}')">✅</button>
+               <button class="icon" title="Not a project — never show this thread again" onclick="attnDecline('${a.id}')">✖</button>`
+            : `<button class="icon" title="Create task" onclick="attnPromote('${a.id}')">➕</button>
+               <button class="icon" title="Dismiss" onclick="attnDismiss('${a.id}')">✖</button>`}
         </div>
       </div>`).join("")}
     </div>` : ""}
@@ -5601,7 +5606,9 @@ async function syncGmail(quiet){
       (m.task_candidates || []).forEach(tc => { if (tc.owner) knownNames.add(tc.owner.toLowerCase()); });
     });
     const known = [...knownNames].filter(n => n.length > 3);
+    const declined = new Set(db.declinedThreads);
     const candidates = metas.filter(msg => {
+      if (declined.has(msg.threadId)) return false; // user said: not a project — whole chain stays out
       const from = gmailHeader(msg, "From"), subj = gmailHeader(msg, "Subject");
       // calendar sync already imports meeting notes docs — drop Google's own notes/share/invite emails outright
       if (/calendar-notification@google\.com|drive-shares.*@google\.com|meetings-noreply@google\.com|gemini.*@google\.com/i.test(from) ||
@@ -5620,11 +5627,15 @@ async function syncGmail(quiet){
       const batch = candidates.slice(b, b + 40);
       busyBtn("btnSyncMail", "🤖 Triaging " + (b + batch.length) + "/" + candidates.length + "…");
       const listing = batch.map((msg, i) =>
-        "[" + i + "] From: " + gmailHeader(msg, "From") + " | Subject: " + gmailHeader(msg, "Subject") + " | " + (msg.snippet || "").slice(0, 160)).join("\n");
+        "[" + i + "] From: " + gmailHeader(msg, "From") + " | To: " + (/deepak/i.test(gmailHeader(msg, "To")) ? "me directly" : "list/cc") + " | Subject: " + gmailHeader(msg, "Subject") + " | " + (msg.snippet || "").slice(0, 160)).join("\n");
       const raw = await callClaude(
         "You triage Deepak Patiyal's work inbox. His projects/meetings: " + meetingNames.join("; ") +
-        '\nFor each email below, output strict JSON only: {"emails":[{"n":<index>,"bucket":"project"|"attention"|"noise","meeting":"<exact project name if bucket=project>","reason":"<for attention: one short line why Deepak must act>","due":"YYYY-MM-DD or empty"}]}\n' +
-        "bucket=project: clearly about one of his listed projects. bucket=attention: needs Deepak's action/decision (a direct request, approval, deadline, renewal, security alert) but fits no listed project. bucket=noise: everything else — FYIs, newsletters, marketing, automated chatter.\nEmails:\n" + listing);
+        (db.declinedTopics.length ? "\nNOT projects (he already declined these — never propose them again): " + db.declinedTopics.join("; ") : "") +
+        '\nFor each email below, output strict JSON only: {"emails":[{"n":<index>,"bucket":"project"|"new_project"|"alert"|"noise","meeting":"<exact project name if bucket=project>","name":"<for new_project: short project name>","reason":"<for new_project/alert: one short line>","due":"YYYY-MM-DD or empty"}]}\n' +
+        "bucket=project: clearly about one of his listed projects.\n" +
+        "bucket=new_project: a HUMAN work conversation Deepak is part of that looks like an ongoing workstream/initiative NOT in his list (a kickoff, a recurring topic, a deliverable being discussed over email) — propose a short name and why. One-off questions, scheduling, and social mail are NOT new projects.\n" +
+        "bucket=alert: STRICT thin keep — only a renewal/expiry, payment problem, signature request (e.g. DocuSign), or security alert that personally needs Deepak. Nothing else qualifies.\n" +
+        "bucket=noise: everything else — FYIs, status updates, cc-threads, newsletters, marketing, reports, automated chatter. When in doubt → noise.\nEmails:\n" + listing);
       let tri; try { tri = JSON.parse(raw.slice(raw.indexOf("{"), raw.lastIndexOf("}") + 1)).emails || []; } catch { tri = []; }
 
       for (const t of tri) {
@@ -5651,13 +5662,20 @@ async function syncGmail(quiet){
               d.decisions, d.task_candidates, d.risks, d.questions, true);
             folded++;
           } catch (e) { notify("Email saved to " + m.name + " history; analysis failed: " + e.message, "error", 8000); }
-        } else if (t.bucket === "attention") {
-          if (!db.attention.some(a => a.gmailId === msg.id)) {
-            db.attention.push({ id: crypto.randomUUID(), gmailId: msg.id, from: gmailHeader(msg, "From"),
-              subject: gmailHeader(msg, "Subject"), reason: t.reason || "", due: /^\d{4}-\d{2}-\d{2}$/.test(t.due || "") ? t.due : "",
-              date: dateISO, dismissed: false });
-            flagged++;
+        } else if (t.bucket === "new_project" || t.bucket === "alert") {
+          // one card per thread (new_project) / per message (alert)
+          if (t.bucket === "new_project" && db.attention.some(a => a.threadId === msg.threadId && !a.dismissed)) continue;
+          if (db.attention.some(a => a.gmailId === msg.id)) continue;
+          let body = "";
+          if (t.bucket === "new_project") {
+            const full = await fetch(api + "/" + msg.id + "?format=full", { headers: H }).then(x => x.ok ? x.json() : null).catch(() => null);
+            body = (full ? gmailBody(full) : msg.snippet || "").slice(0, 15000).trim();
           }
+          db.attention.push({ id: crypto.randomUUID(), gmailId: msg.id, threadId: msg.threadId || "",
+            kind: t.bucket, proposedName: (t.name || "").slice(0, 80), body,
+            from: gmailHeader(msg, "From"), subject: gmailHeader(msg, "Subject"), reason: t.reason || "",
+            due: /^\d{4}-\d{2}-\d{2}$/.test(t.due || "") ? t.due : "", date: dateISO, dismissed: false });
+          flagged++;
         }
       }
     }
@@ -5688,6 +5706,44 @@ function attnDismiss(id){
   if (!a) return;
   a.dismissed = true;
   saveDB(); renderFocusToday();
+}
+async function attnApprove(id){
+  const a = db.attention.find(x => x.id === id);
+  if (!a) return;
+  const name = (a.proposedName || a.subject || "New project").trim();
+  let m = db.meetings.find(x => x.name === name);
+  if (!m) { m = { name }; db.meetings.push(m); }
+  const chunk = "--- Email: " + a.subject + " (" + a.date + ") ---\nFrom: " + a.from + "\n" + (a.body || a.reason || "");
+  if (!(m.transcript || "").includes(chunk.slice(0, 200))) {
+    m.transcript = (m.transcript ? m.transcript + "\n\n" : "") + chunk;
+  }
+  a.dismissed = true;
+  saveDB(); render();
+  notify("📁 Project “" + name + "” created — future emails on it will fold in automatically", "success", 7000);
+  if (localStorage.getItem("claudeApiKey") && (a.body || "").length > 40) {
+    try {
+      const data = await analyzeTranscript(chunk, "");
+      normalizeMeetingOutcomes(m);
+      const d = dedupNewOutcomes(data, m);
+      saveSelectedOutcomes(data, m, a.date,
+        { decisions: d.decisions.map(() => true), tasks: d.task_candidates.map(() => true),
+          risks: d.risks.map(() => true), questions: d.questions.map(() => true) },
+        d.decisions, d.task_candidates, d.risks, d.questions, true);
+      render();
+    } catch (e) { notify("Project created; first analysis failed: " + e.message, "error", 7000); }
+  }
+}
+function attnDecline(id){
+  const a = db.attention.find(x => x.id === id);
+  if (!a) return;
+  a.dismissed = true;
+  if (a.threadId && !db.declinedThreads.includes(a.threadId)) db.declinedThreads.push(a.threadId);
+  const topic = (a.proposedName || "").trim();
+  if (topic && !db.declinedTopics.includes(topic)) db.declinedTopics.push(topic);
+  db.declinedThreads = db.declinedThreads.slice(-500);
+  db.declinedTopics = db.declinedTopics.slice(-100);
+  saveDB(); renderFocusToday();
+  notify("Declined — this thread won’t come back", "info", 4000);
 }
 
 /* ---------- Slack context ---------- */
