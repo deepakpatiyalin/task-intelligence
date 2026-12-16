@@ -5566,8 +5566,8 @@ function gmailBody(msg){
       || msg.snippet || "";
 }
 
-async function syncGmail(){
-  if (location.protocol === "file:") { notify("Google sign-in needs http(s) — open the app via your hosted URL", "error", 9000); return; }
+async function syncGmail(quiet){
+  if (location.protocol === "file:") { if (!quiet) notify("Google sign-in needs http(s) — open the app via your hosted URL", "error", 9000); return; }
   if (!localStorage.getItem("googleClientId")) { notify("Save your Google OAuth Client ID first", "error", 7000); return; }
   if (!localStorage.getItem("claudeApiKey")) { notify("Mail triage needs your Claude API key (Settings)", "error", 7000); return; }
   try {
@@ -5582,7 +5582,7 @@ async function syncGmail(){
     if (!r.ok) throw new Error("Gmail API error " + r.status + (r.status === 403 ? " — your Google admin may not allow mail access" : ""));
     const seen = new Set(JSON.parse(localStorage.getItem("gmailSeenIds") || "[]"));
     const ids = ((await r.json()).messages || []).map(m => m.id).filter(id => !seen.has(id));
-    if (!ids.length) { localStorage.setItem("gmailLastSync", Math.floor(Date.now() / 1000)); notify("📧 Mail synced — nothing new", "success", 5000); return; }
+    if (!ids.length) { localStorage.setItem("gmailLastSync", Math.floor(Date.now() / 1000)); if (!quiet) notify("📧 Mail synced — nothing new", "success", 5000); return; }
 
     // metadata pass (free of AI): headers + snippet, in parallel chunks
     busyBtn("btnSyncMail", "⏳ Reading headers (" + ids.length + ")…");
@@ -5666,9 +5666,9 @@ async function syncGmail(){
     localStorage.setItem("gmailSeenIds", JSON.stringify([...seen].slice(-3000)));
     localStorage.setItem("gmailLastSync", Math.floor(Date.now() / 1000));
     saveDB(); render();
-    notify("📧 Mail synced ✓ — " + metas.length + " new, " + folded + " folded into projects, " + flagged + " need attention", "success", 9000);
+    if (!quiet || folded || flagged) notify("📧 Mail synced ✓ — " + metas.length + " new, " + folded + " folded into projects, " + flagged + " need attention", "success", 9000);
   } catch (e) {
-    notify("Mail sync failed: " + e.message, "error", 9000);
+    if (!quiet) notify("Mail sync failed: " + e.message, "error", 9000);
   } finally {
     busyBtn("btnSyncMail");
   }
@@ -5883,11 +5883,22 @@ setTimeout(() => {
   if (localStorage.getItem("gcalAutoSync") && localStorage.getItem("googleClientId")
       && d.getHours() >= 8 && localStorage.getItem("gcalLastAutoSync") !== today) {
     // mark the day done only after a successful sync — a failed attempt retries on the next app open
-    syncGoogleCalendar().then(ok => {
-      if (ok) { localStorage.setItem("gcalLastAutoSync", today); generateMorningBrief(); }
+    syncGoogleCalendar().then(async ok => {
+      if (ok) {
+        localStorage.setItem("gcalLastAutoSync", today);
+        try { await syncGmail(); } catch (e) {} // mail sync failing must not block the brief
+        generateMorningBrief();
+      }
     });
   } else renderMorningBrief(); // re-show today's brief on later opens unless dismissed
 }, 2500);
+
+// Hourly mail re-sync while the app stays open (quiet: no toasts unless something was found).
+// shortcut: Google access tokens last ~1h — if the silent refresh needs interaction the attempt just fails quietly and the next manual/morning sync catches up
+setInterval(() => {
+  if (localStorage.getItem("gcalAutoSync") && localStorage.getItem("googleClientId") && localStorage.getItem("claudeApiKey"))
+    syncGmail(true).catch(() => {});
+}, 3600e3);
 
 function saveClaudeApiKey(){
   const key = (document.getElementById("claudeApiKeyInput") || {}).value || "";
@@ -6240,9 +6251,14 @@ async function generateMorningBrief(force){
       "3. Overdue & due today — my open tasks, most urgent first.\n" +
       "4. Needs an answer — open questions older than 7 days.\n" +
       "5. Watch — risks with no movement.\n" +
+      "6. From your inbox — the EMAILS NEEDING ATTENTION items, one line each with why and any deadline.\n" +
       "Plain text, tight lines, no markdown except the meeting-name labels. Each section starts with its short title on its own line ending with a colon. Keep every section tight.\n\n" +
       "TODAY'S CALENDAR:\n" + (events.join("\n") || "(not synced)") +
       (lwSummaries ? "\n\nLAST WORKING DAY'S SUMMARIES (" + lwISO + "):\n" + lwSummaries : "") +
+      ((db.attention || []).filter(a => !a.dismissed).length
+        ? "\n\nEMAILS NEEDING ATTENTION:\n" + db.attention.filter(a => !a.dismissed)
+            .map(a => "- " + a.subject + " (from " + a.from + (a.due ? ", due " + a.due : "") + ") — " + a.reason).join("\n")
+        : "") +
       "\n\nDATA:\n" + buildDataContext());
     localStorage.setItem("morningBriefDate", today);
     localStorage.setItem("morningBriefText", text);
